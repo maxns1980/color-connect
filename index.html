@@ -1,4 +1,4 @@
-<DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -28,13 +28,131 @@
     .animate-borderColorPulse {
       animation: borderColorPulse 2s infinite linear;
     }
+
+    @keyframes glowingBorder {
+      0% {
+        border-color: #a855f7; /* purple-600 */
+        box-shadow: 0 0 5px rgba(168, 85, 247, 0.4);
+      }
+      50% {
+        border-color: #c084fc; /* purple-400 */
+        box-shadow: 0 0 15px rgba(192, 132, 252, 0.7), 0 0 5px rgba(192, 132, 252, 0.7);
+      }
+      100% {
+        border-color: #a855f7; /* purple-600 */
+        box-shadow: 0 0 5px rgba(168, 85, 247, 0.4);
+      }
+    }
+
+    .animate-glowing-border {
+      animation: glowingBorder 3s infinite ease-in-out;
+    }
+
+    @keyframes colorBombPulse {
+      0%, 100% { transform: scale(0.9); }
+      50% { transform: scale(1.2); }
+    }
+
+    .animate-colorBombPulse {
+      animation: colorBombPulse 1.2s infinite ease-in-out;
+    }
+
+    @keyframes explosionEffect {
+      0% {
+        transform: scale(0.2);
+        opacity: 1;
+      }
+      70% {
+        transform: scale(2.8); /* Covers approx 3x3 cell area around the bomb */
+        opacity: 0.8;
+      }
+      100% {
+        transform: scale(3.5);
+        opacity: 0;
+      }
+    }
+
+    .explosion-visual {
+      position: absolute;
+      background: radial-gradient(circle, 
+        rgba(255, 220, 0, 0.95) 0%,   /* Bright Yellow center */
+        rgba(255, 165, 0, 0.85) 30%,  /* Orange */
+        rgba(255, 69, 0, 0.7) 60%,    /* Red-Orange */
+        rgba(255, 0, 0, 0) 80%       /* Transparent outer edge */
+      );
+      border-radius: 50%;
+      animation: explosionEffect var(--explosion-duration) ease-out forwards;
+      pointer-events: none; /* Don't interfere with mouse events */
+      z-index: 20; /* Ensure it's above balls and small explosions */
+      transform-origin: center center; /* Scale from the center */
+    }
+
+    @keyframes smallExplosionEffect {
+      0% {
+        transform: scale(0.1); /* Start smaller */
+        opacity: 1;
+      }
+      70% {
+        transform: scale(1.0); /* Explode to roughly ball size / cell size */
+        opacity: 0.7;
+      }
+      100% {
+        transform: scale(1.2); /* Slightly larger fade out */
+        opacity: 0;
+      }
+    }
+
+    .small-explosion-visual {
+      position: absolute;
+      background: radial-gradient(circle, 
+        rgba(255, 255, 150, 0.9) 0%, /* Lighter yellow center */
+        rgba(255, 200, 0, 0.7) 40%,   /* Goldish */
+        rgba(255, 165, 0, 0) 70%    /* Transparent outer edge, faster fade */
+      );
+      border-radius: 50%;
+      animation: smallExplosionEffect var(--small-explosion-duration) ease-out forwards;
+      pointer-events: none;
+      z-index: 15; /* Below main explosion, but above balls */
+      transform-origin: center center;
+    }
+
+
+    @keyframes hueRotateAnimation {
+      0% { filter: hue-rotate(0deg); }
+      100% { filter: hue-rotate(360deg); }
+    }
+
+    .animate-hue-rotate {
+      animation: hueRotateAnimation 10s infinite linear;
+    }
+
+    @keyframes fadeInScaleUp {
+      0% { opacity: 0; transform: scale(0.5); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+
+    @keyframes fadeIn {
+      0% { opacity: 0; }
+      100% { opacity: 1; }
+    }
+
+    .animate-fadeInScaleUp {
+      animation: fadeInScaleUp 1s ease-out forwards;
+    }
+
+    .animate-fadeIn {
+      animation: fadeIn 0.5s ease-in forwards;
+    }
   </style>
 <script type="importmap">
 {
   "imports": {
     "react-dom/": "https://esm.sh/react-dom@^19.1.0/",
     "react/": "https://esm.sh/react@^19.1.0/",
-    "react": "https://esm.sh/react@^19.1.0/"
+    "react": "https://esm.sh/react@^19.1.0/",
+    "@supabase/supabase-js": "https://esm.sh/@supabase/supabase-js@^2.44.4",
+    "@netlify/functions": "https://esm.sh/@netlify/functions@^4.1.2",
+    "@netlify/blobs": "https://esm.sh/@netlify/blobs@^9.1.5"
   }
 }
 </script>

@@ -2,12 +2,13 @@
 import { BALL_COLORS } from './constants';
 
 export type BallColor = typeof BALL_COLORS[number];
-export type BallStyle = 'default' | 'heart' | 'gemstone' | 'square' | 'custom_png' | 'nintendo_png' | 'polityk_png';
+export type BallStyle = 'default' | 'heart' | 'gemstone' | 'square' | 'custom_png' | 'nintendo_png' | 'polityk_png' | 'flag_png' | 'flag2_png'; // Added 'flag2_png'
+export type GridSizeOption = 'smartphone' | 'medium' | 'large' | 'xlarge';
 
 export interface Ball {
   id: string;
-  color: BallColor;
-  powerUpType?: 'colorBomb'; // Added for Color Bomb
+  color: BallColor; // UniversalBomb will also have an underlying color
+  powerUpType?: 'colorBomb' | 'universalBomb';
 }
 
 export type CellState = Ball | null;
@@ -20,11 +21,18 @@ export interface Position {
 
 export interface SelectedBallEntity extends Position {
   id: string;
-  color: BallColor;
+  color: BallColor; // The color of the ball, even if it's a universal bomb
+  powerUpType?: 'colorBomb' | 'universalBomb'; // Keep track of power-up type in selection
 }
 
 export interface HighScoreEntry {
   name: string;
   score: number;
   date: string; // Added date field
+}
+
+export interface ExplosionEffect {
+  id: string;
+  row: number;
+  col: number;
 }

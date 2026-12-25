@@ -1,22 +1,23 @@
 
-
 import React from 'react';
-import { BoardState, SelectedBallEntity, Ball, Position, BallStyle } from '../types';
+import { BoardState, SelectedBallEntity, Ball, Position, BallStyle, ExplosionEffect } from '../types';
 import BallCell from './BallCell';
-import { BOARD_ROWS, BOARD_COLS, TAILWIND_STROKE_COLORS, MIN_MATCH_LENGTH } from '../constants'; // CELL_SIZE_PX removed
+import { BOARD_ROWS, BOARD_COLS, TAILWIND_STROKE_COLORS, MIN_MATCH_LENGTH, EXPLOSION_ANIMATION_DURATION_MS, SMALL_EXPLOSION_ANIMATION_DURATION_MS } from '../constants';
 
 interface GameBoardProps {
   board: BoardState;
   selectedBalls: SelectedBallEntity[];
   dissolvingBalls: Position[];
-  onBallMouseDown: (row: number, col: number, ball: Ball) => void;
-  onBallMouseEnter: (row: number, col: number, ball: Ball | null) => void;
+  animatingBalls: Map<string, { fromRow: number }>;
+  activeExplosions: ExplosionEffect[];
+  activeSmallExplosions: ExplosionEffect[];
+  onBallMouseDown: (e: React.MouseEvent | React.TouchEvent, row: number, col: number, ball: Ball) => void;
+  onBallMouseEnter: (e: React.MouseEvent, row: number, col: number, ball: Ball | null) => void;
   gridRef: React.Ref<HTMLDivElement>;
   backgroundImageUrl: string | null;
   ballStyle: BallStyle;
-  effectiveCellSize: number; // New prop for dynamic cell size
-  effectiveLineStrokeWidth: string; // New prop for dynamic line thickness
-  // BallCell also needs its effective props, passed down
+  effectiveCellSize: number;
+  effectiveLineStrokeWidth: string;
   effectiveHeartTextSizeClass: string;
   effectivePowerUpRingStyles: { inset: string; border: string };
 }
@@ -25,13 +26,16 @@ const GameBoard: React.FC<GameBoardProps> = ({
   board,
   selectedBalls,
   dissolvingBalls,
+  animatingBalls,
+  activeExplosions,
+  activeSmallExplosions,
   onBallMouseDown,
   onBallMouseEnter,
   gridRef,
   backgroundImageUrl,
   ballStyle,
-  effectiveCellSize, // Destructure new prop
-  effectiveLineStrokeWidth, // Destructure new prop
+  effectiveCellSize,
+  effectiveLineStrokeWidth,
   effectiveHeartTextSizeClass,
   effectivePowerUpRingStyles
 }) => {
@@ -65,25 +69,33 @@ const GameBoard: React.FC<GameBoardProps> = ({
         {board.map((rowState, rowIndex) =>
           rowState.map((cell, colIndex) => {
             const isCellDissolving = dissolvingBalls.some(dBall => dBall.row === rowIndex && dBall.col === colIndex);
+            
+            const animationData = cell ? animatingBalls.get(cell.id) : undefined;
+            const isCellFalling = !!animationData;
+            const fallSourceRowForCell = animationData?.fromRow;
+
             return (
               <BallCell
                 key={`${rowIndex}-${colIndex}-${cell?.id || 'empty'}`}
                 ball={cell}
+                rowIndex={rowIndex}
                 isSelected={selectedBalls.some(b => b.row === rowIndex && b.col === colIndex)}
                 isDissolving={isCellDissolving}
-                onMouseDown={() => {
+                isFalling={isCellFalling}
+                fallSourceRow={fallSourceRowForCell}
+                onMouseDown={(e) => {
                   if (cell) {
-                    onBallMouseDown(rowIndex, colIndex, cell);
+                    onBallMouseDown(e, rowIndex, colIndex, cell);
                   }
                 }}
-                onMouseEnter={() => {
-                  onBallMouseEnter(rowIndex, colIndex, cell);
+                onMouseEnter={(e) => {
+                  onBallMouseEnter(e, rowIndex, colIndex, cell);
                 }}
                 ballStyle={ballStyle}
-                effectiveCellSize={effectiveCellSize} // Pass down
-                effectiveHeartTextSizeClass={effectiveHeartTextSizeClass} // Pass down
-                effectivePowerUpRingStyles={effectivePowerUpRingStyles} // Pass down
-                isPreview={false} // Game cells are never previews
+                effectiveCellSize={effectiveCellSize}
+                effectiveHeartTextSizeClass={effectiveHeartTextSizeClass}
+                effectivePowerUpRingStyles={effectivePowerUpRingStyles}
+                isPreview={false}
               />
             );
           })
@@ -100,12 +112,38 @@ const GameBoard: React.FC<GameBoardProps> = ({
             points={linePoints}
             className={`${currentLineColor} transition-all duration-50 ease-linear`}
             fill="none"
-            strokeWidth={effectiveLineStrokeWidth} // Use dynamic stroke width
+            strokeWidth={effectiveLineStrokeWidth}
             strokeLinecap="round"
             strokeLinejoin="round"
           />
         </svg>
       )}
+      {activeExplosions.map(explosion => (
+        <div
+          key={explosion.id}
+          className="explosion-visual"
+          style={{
+            left: `${explosion.col * effectiveCellSize + effectiveCellSize / 2 - effectiveCellSize / 2}px`,
+            top: `${explosion.row * effectiveCellSize + effectiveCellSize / 2 - effectiveCellSize / 2}px`,
+            width: `${effectiveCellSize}px`,
+            height: `${effectiveCellSize}px`,
+            '--explosion-duration': `${EXPLOSION_ANIMATION_DURATION_MS}ms`
+          } as React.CSSProperties}
+        />
+      ))}
+       {activeSmallExplosions.map(explosion => (
+        <div
+          key={`small-${explosion.id}`}
+          className="small-explosion-visual"
+          style={{
+            left: `${explosion.col * effectiveCellSize}px`,
+            top: `${explosion.row * effectiveCellSize}px`,
+            width: `${effectiveCellSize}px`,
+            height: `${effectiveCellSize}px`,
+            '--small-explosion-duration': `${SMALL_EXPLOSION_ANIMATION_DURATION_MS}ms`
+          } as React.CSSProperties}
+        />
+      ))}
     </div>
   );
 };

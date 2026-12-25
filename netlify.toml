@@ -1,33 +1,13 @@
-# netlify.toml
+# Color Connect — Netlify configuration
+# The game calls /api/high-scores; route it to the serverless function
+# that verifies game-session tokens before writing scores to Supabase.
+# See RANKING-SECURITY.md for the required environment variables.
 
-# Konfiguracja budowania dla Twojego projektu Vite
 [build]
-  command = "vite build"    # Polecenie do zbudowania Twojej aplikacji
-  publish = "dist"          # Katalog, który Netlify ma opublikować (standard dla Vite)
-  functions = "netlify/functions" # Katalog, gdzie znajdują się Twoje funkcje serwerless
-
-# Konfiguracja dla funkcji serwerless
-[functions]
-  node_bundler = "esbuild" # Używamy esbuild do paczkowania funkcji (dobre dla TypeScript)
-
-# Ustawienia dla wszystkich funkcji (np. high-scores.ts)
-[functions."*"]
-  # Mówi Netlify Dev (lokalnemu serwerowi), aby nie próbował dołączać @netlify/blobs,
-  # ponieważ jest to moduł dostarczany przez środowisko Netlify.
-  external_node_modules = ["@netlify/blobs"]
-
-# Przekierowania (Redirects and Rewrites)
-[[redirects]]
-  # Przekierowuje wszystkie żądania /api/* do Twoich funkcji Netlify
-  # np. /api/high-scores -> /.netlify/functions/high-scores
-  from = "/api/*"
-  to = "/.netlify/functions/:splat" # :splat zachowuje resztę ścieżki
-  status = 200 # Traktuj to jako "rewrite" (przepisanie URL) a nie przekierowanie 301/302
+  command = "npm run build"
+  publish = "dist"
 
 [[redirects]]
-  # Reguła fallback dla aplikacji SPA (Single Page Application)
-  # Wszystkie inne żądania, które nie pasują do plików statycznych lub innych reguł,
-  # powinny serwować index.html, aby React Router (lub podobny) mógł obsłużyć routing po stronie klienta.
-  from = "/*"
-  to = "/index.html"
+  from = "/api/high-scores"
+  to = "/.netlify/functions/high-scores"
   status = 200
