@@ -55,6 +55,12 @@ import {
   canShowIdleHint,
   findHintChain,
 } from './lib/idleHint';
+import {
+  RESTART_CONFIRM_WINDOW_MS,
+  createRestartConfirmation,
+  isRestartShortcutKey,
+  shouldIgnoreRestartKey,
+} from './lib/restart';
 import { BoardState, CellState, BallColor, SelectedBallEntity, Position, Ball, HighScoreEntry, BallStyle, ExplosionEffect, GridSizeOption } from './types';
 import { 
   BOARD_ROWS, BOARD_COLS, BALL_COLORS, MIN_MATCH_LENGTH, 
@@ -178,6 +184,10 @@ const allTranslations = {
   game_rank_label: { en: "Rank:", pl: "Miejsce w rankingu:" },
   game_reset_button_text: { en: "Back to Menu", pl: "Powrót do menu" },
   game_reset_button_aria: { en: "Back to Menu", pl: "Powrót do Menu" },
+  game_restart_button_text: { en: "Restart", pl: "Od nowa" },
+  game_restart_confirm_text: { en: "Sure?", pl: "Na pewno?" },
+  game_restart_button_aria: { en: "Restart game (R). Click twice to confirm.", pl: "Rozpocznij rundę od nowa (R). Kliknij dwukrotnie, aby potwierdzić." },
+  game_restart_confirm_aria: { en: "Click again or press R within 3 seconds to restart", pl: "Kliknij ponownie lub naciśnij R w ciągu 3 sekund, aby zrestartować" },
   game_pause_button_text: { en: "Pause", pl: "Pauza" },
   game_pause_button_aria: { en: "Pause game (Esc or P)", pl: "Wstrzymaj grę (Esc lub P)" },
   pause_title: { en: "Pause", pl: "Pauza" },
@@ -307,6 +317,9 @@ const App: React.FC = () => {
   const shuffleTimeoutRef = useRef<number | null>(null);
   const [hintPositions, setHintPositions] = useState<Position[]>([]);
   const [idleResetNonce, setIdleResetNonce] = useState<number>(0);
+  const [isRestartConfirming, setIsRestartConfirming] = useState<boolean>(false);
+  const restartConfirmRef = useRef(createRestartConfirmation(RESTART_CONFIRM_WINDOW_MS));
+  const restartConfirmTimeoutRef = useRef<number | null>(null);
   const [isUniversalBombOnBoard, setIsUniversalBombOnBoard] = useState<boolean>(false);
 
   const { effectiveCellSize, effectiveHeartTextSizeClass, effectivePowerUpRingStyles, effectiveLineStrokeWidth, effectiveGameAreaTargetWidth, effectiveGameAreaTargetHeight } = React.useMemo(() => {
@@ -673,11 +686,24 @@ const App: React.FC = () => {
     }, SHUFFLE_ANIMATION_DURATION_MS);
   }, []);
 
+  const clearRestartConfirmation = useCallback(() => {
+    if (restartConfirmTimeoutRef.current !== null) {
+      window.clearTimeout(restartConfirmTimeoutRef.current);
+      restartConfirmTimeoutRef.current = null;
+    }
+    restartConfirmRef.current.reset();
+    setIsRestartConfirming(false);
+  }, []);
+
   useEffect(() => {
     return () => {
       if (shuffleTimeoutRef.current !== null) {
         window.clearTimeout(shuffleTimeoutRef.current);
         shuffleTimeoutRef.current = null;
+      }
+      if (restartConfirmTimeoutRef.current !== null) {
+        window.clearTimeout(restartConfirmTimeoutRef.current);
+        restartConfirmTimeoutRef.current = null;
       }
     };
   }, []);
@@ -1041,12 +1067,13 @@ const App: React.FC = () => {
 
   const handlePauseGame = useCallback(() => {
     if (!canTogglePause({ languageSelected, gameStarted, isGameOver, timeLeft })) return;
+    clearRestartConfirmation();
     setIsDragging(false);
     setSelectedBalls([]);
     lastHoveredCellRef.current = null;
     setResumeCountdown(RESUME_COUNTDOWN_SECONDS);
     setPausePhase('paused');
-  }, [languageSelected, gameStarted, isGameOver, timeLeft]);
+  }, [clearRestartConfirmation, languageSelected, gameStarted, isGameOver, timeLeft]);
 
   const handleRequestResume = useCallback(() => {
     if (!canTogglePause({ languageSelected, gameStarted, isGameOver, timeLeft })) return;
@@ -1054,25 +1081,8 @@ const App: React.FC = () => {
     setPausePhase('resuming');
   }, [languageSelected, gameStarted, isGameOver, timeLeft]);
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (!isPauseShortcutKey(e.key)) return;
-      if (shouldIgnorePauseKey(e.target as HTMLElement | null)) return;
-      if (!canTogglePause({ languageSelected, gameStarted, isGameOver, timeLeft })) return;
-      e.preventDefault();
-      const next = getNextPausePhaseOnShortcut(pausePhase);
-      if (next === 'paused' && pausePhase === 'playing') {
-        handlePauseGame();
-      } else if (next === 'resuming' && pausePhase === 'paused') {
-        handleRequestResume();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [languageSelected, gameStarted, isGameOver, timeLeft, pausePhase, handlePauseGame, handleRequestResume]);
-
   const handleResetGame = useCallback(() => {
+    clearRestartConfirmation();
     if (shuffleTimeoutRef.current !== null) {
       window.clearTimeout(shuffleTimeoutRef.current);
       shuffleTimeoutRef.current = null;
@@ -1111,27 +1121,9 @@ const App: React.FC = () => {
     tokenRequestRef.current += 1;
     movesCountRef.current = 0;
     maxChainRef.current = 0;
-  }, [createInitialBoard]);
+  }, [clearRestartConfirmation, createInitialBoard]);
 
-  const handleSelectBackgroundPreference = useCallback((next: BackgroundPreference) => {
-    setBackgroundPreference(next);
-    try {
-      window.localStorage.setItem(BACKGROUND_STORAGE_KEY, next);
-    } catch {
-      // Ignore storage quota or privacy-mode errors
-    }
-  }, []);
-
-  const handleCycleGameBackground = useCallback(() => {
-    const nextId = getNextScenicBackgroundId(gameBoardBackgroundUrl, backgroundPreference);
-    const nextTheme = findBackgroundThemeById(nextId);
-    setGameBoardBackgroundUrl(nextTheme.url);
-    setGameBoardTheme(nextTheme);
-    handleSelectBackgroundPreference(nextId);
-  }, [gameBoardBackgroundUrl, backgroundPreference, handleSelectBackgroundPreference]);
-
-  const handleStartGame = useCallback(() => {
-    handleResetGame();
+  const requestNewGameToken = useCallback(() => {
     // Ask the server for a one-time game session token. The game starts
     // immediately either way; without a token the score just cannot be
     // saved at the end (no direct-insert fallback).
@@ -1152,11 +1144,121 @@ const App: React.FC = () => {
         console.error('Could not start a high-score session:', error);
         if (tokenRequestRef.current === tokenRequestId) gameTokenRef.current = null;
       });
+  }, []);
+
+  const handleRestartGame = useCallback(() => {
+    clearRestartConfirmation();
+    if (shuffleTimeoutRef.current !== null) {
+      window.clearTimeout(shuffleTimeoutRef.current);
+      shuffleTimeoutRef.current = null;
+    }
+    setIsShuffling(false);
+    setHintPositions([]);
+    setIdleResetNonce(prev => prev + 1);
+    setPausePhase('playing');
+    setResumeCountdown(RESUME_COUNTDOWN_SECONDS);
+    setIsGameOver(false);
+    setGameOverAnimationPhase('initial');
+    setScore(0);
+    setTimeLeft(GAME_DURATION_SECONDS);
+    setBoard(createInitialBoard());
+    setSelectedBalls([]);
+    setIsDragging(false);
+    setShowNameInput(false);
+    setPlayerName("");
+    setHasSubmittedScoreThisSession(false);
+    lastHoveredCellRef.current = null;
+    setDissolvingBalls([]);
+    setAnimatingBalls(new Map());
+    setActiveExplosions([]);
+    setActiveSmallExplosions([]);
+    setIsBoardUpdating(false);
+    setCurrentPlayerRankDisplay(null);
+    setIsUniversalBombOnBoard(false);
+    // Preserve current ball style, background, and music for instant restart.
+    if (!gameBoardBackgroundUrl) {
+      const resolved = resolveGameBackground(backgroundPreference, ballStyle);
+      setGameBoardBackgroundUrl(resolved.url);
+      setGameBoardTheme(resolved.theme);
+    }
+    gameTokenRef.current = null;
+    tokenRequestRef.current += 1;
+    movesCountRef.current = 0;
+    maxChainRef.current = 0;
+    setGameStarted(true);
+    requestNewGameToken();
+  }, [clearRestartConfirmation, createInitialBoard, gameBoardBackgroundUrl, backgroundPreference, ballStyle, requestNewGameToken]);
+
+  const handleQuickRestartPress = useCallback(() => {
+    if (!canTogglePause({ languageSelected, gameStarted, isGameOver, timeLeft }) || pausePhase !== 'playing') return;
+    const result = restartConfirmRef.current.press(Date.now());
+    if (result === 'confirmed') {
+      handleRestartGame();
+      return;
+    }
+    if (restartConfirmTimeoutRef.current !== null) {
+      window.clearTimeout(restartConfirmTimeoutRef.current);
+    }
+    setIsRestartConfirming(true);
+    restartConfirmTimeoutRef.current = window.setTimeout(() => {
+      restartConfirmTimeoutRef.current = null;
+      restartConfirmRef.current.reset();
+      setIsRestartConfirming(false);
+    }, RESTART_CONFIRM_WINDOW_MS);
+  }, [languageSelected, gameStarted, isGameOver, timeLeft, pausePhase, handleRestartGame]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!canTogglePause({ languageSelected, gameStarted, isGameOver, timeLeft })) return;
+
+      if (isPauseShortcutKey(e.key)) {
+        if (shouldIgnorePauseKey(e.target as HTMLElement | null)) return;
+        e.preventDefault();
+        const next = getNextPausePhaseOnShortcut(pausePhase);
+        if (next === 'paused' && pausePhase === 'playing') {
+          handlePauseGame();
+        } else if (next === 'resuming' && pausePhase === 'paused') {
+          handleRequestResume();
+        }
+        return;
+      }
+
+      if (isRestartShortcutKey(e.key) && pausePhase === 'playing') {
+        if (shouldIgnoreRestartKey(e.target as HTMLElement | null)) return;
+        e.preventDefault();
+        handleQuickRestartPress();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [languageSelected, gameStarted, isGameOver, timeLeft, pausePhase, handlePauseGame, handleRequestResume, handleQuickRestartPress]);
+
+  const handleSelectBackgroundPreference = useCallback((next: BackgroundPreference) => {
+    setBackgroundPreference(next);
+    try {
+      window.localStorage.setItem(BACKGROUND_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage quota or privacy-mode errors
+    }
+  }, []);
+
+  const handleCycleGameBackground = useCallback(() => {
+    const nextId = getNextScenicBackgroundId(gameBoardBackgroundUrl, backgroundPreference);
+    const nextTheme = findBackgroundThemeById(nextId);
+    setGameBoardBackgroundUrl(nextTheme.url);
+    setGameBoardTheme(nextTheme);
+    handleSelectBackgroundPreference(nextId);
+  }, [gameBoardBackgroundUrl, backgroundPreference, handleSelectBackgroundPreference]);
+
+  const handleStartGame = useCallback(() => {
+    handleResetGame();
+    requestNewGameToken();
     const resolved = resolveGameBackground(backgroundPreference, ballStyle);
     setGameBoardBackgroundUrl(resolved.url);
     setGameBoardTheme(resolved.theme);
     setGameStarted(true);
-  }, [handleResetGame, backgroundPreference, ballStyle]);
+  }, [handleResetGame, requestNewGameToken, backgroundPreference, ballStyle]);
 
   useEffect(() => {
     document.body.dataset.state = isGameOver
@@ -1662,7 +1764,7 @@ const App: React.FC = () => {
               menuLabel={t('pause_menu_button_text')}
               shortcutHint={t('pause_hint_shortcut')}
               onResume={handleRequestResume}
-              onRestart={handleStartGame}
+              onRestart={handleRestartGame}
               onMenu={handleResetGame}
             />
           )}
@@ -1683,6 +1785,19 @@ const App: React.FC = () => {
             {t('game_next_background_label')}
           </SculptedButton>
         )}
+        <SculptedButton
+          variant={isRestartConfirming ? 'danger' : 'secondary'}
+          theme={activeBackdropTheme}
+          size="sm"
+          ornate
+          data-testid="game-restart-button"
+          onClick={handleQuickRestartPress}
+          aria-label={isRestartConfirming ? t('game_restart_confirm_aria') : t('game_restart_button_aria')}
+          title={isRestartConfirming ? t('game_restart_confirm_aria') : t('game_restart_button_aria')}
+          className="px-7 min-w-[136px] whitespace-nowrap"
+        >
+          {isRestartConfirming ? t('game_restart_confirm_text') : t('game_restart_button_text')}
+        </SculptedButton>
         <SculptedButton
           variant="back"
           theme={activeBackdropTheme}
