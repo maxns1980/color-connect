@@ -9,12 +9,14 @@ import { getLeaderboardChromePalette } from '../lib/leaderboard';
 interface GameBoardProps {
   board: BoardState;
   selectedBalls: SelectedBallEntity[];
+  hintPositions?: Position[];
   dissolvingBalls: Position[];
   animatingBalls: Map<string, { fromRow: number }>;
   activeExplosions: ExplosionEffect[];
   activeSmallExplosions: ExplosionEffect[];
   onBallMouseDown: (e: React.MouseEvent | React.TouchEvent, row: number, col: number, ball: Ball) => void;
   onBallMouseEnter: (e: React.MouseEvent, row: number, col: number, ball: Ball | null) => void;
+  onBoardInteract?: () => void;
   gridRef: React.Ref<HTMLDivElement>;
   backgroundImageUrl: string | null;
   backgroundTheme?: BackgroundTheme | null;
@@ -28,12 +30,14 @@ interface GameBoardProps {
 const GameBoard: React.FC<GameBoardProps> = ({
   board,
   selectedBalls,
+  hintPositions = [],
   dissolvingBalls,
   animatingBalls,
   activeExplosions,
   activeSmallExplosions,
   onBallMouseDown,
   onBallMouseEnter,
+  onBoardInteract,
   gridRef,
   backgroundImageUrl,
   backgroundTheme = null,
@@ -93,6 +97,8 @@ const GameBoard: React.FC<GameBoardProps> = ({
 
       <div
         ref={gridRef}
+        onMouseDownCapture={onBoardInteract}
+        onTouchStartCapture={onBoardInteract}
         className="relative grid gap-0 rounded-[14px] overflow-hidden"
         style={{
           gridTemplateRows: `repeat(${BOARD_ROWS}, ${effectiveCellSize}px)`,
@@ -119,12 +125,15 @@ const GameBoard: React.FC<GameBoardProps> = ({
             const isCellFalling = !!animationData;
             const fallSourceRowForCell = animationData?.fromRow;
 
+            const isCellHinted = hintPositions.some(hPos => hPos.row === rowIndex && hPos.col === colIndex);
+
             return (
               <BallCell
                 key={`${rowIndex}-${colIndex}-${cell?.id || 'empty'}`}
                 ball={cell}
                 rowIndex={rowIndex}
                 isSelected={selectedBalls.some(b => b.row === rowIndex && b.col === colIndex)}
+                isHinted={isCellHinted}
                 isDissolving={isCellDissolving}
                 isFalling={isCellFalling}
                 fallSourceRow={fallSourceRowForCell}

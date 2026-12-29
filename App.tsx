@@ -50,6 +50,11 @@ import {
   hasPossibleMoves,
   shuffleBoardWithMove,
 } from './lib/boardShuffle';
+import {
+  IDLE_HINT_DELAY_MS,
+  canShowIdleHint,
+  findHintChain,
+} from './lib/idleHint';
 import { BoardState, CellState, BallColor, SelectedBallEntity, Position, Ball, HighScoreEntry, BallStyle, ExplosionEffect, GridSizeOption } from './types';
 import { 
   BOARD_ROWS, BOARD_COLS, BALL_COLORS, MIN_MATCH_LENGTH, 
@@ -300,6 +305,8 @@ const App: React.FC = () => {
   const [isBoardUpdating, setIsBoardUpdating] = useState<boolean>(false);
   const [isShuffling, setIsShuffling] = useState<boolean>(false);
   const shuffleTimeoutRef = useRef<number | null>(null);
+  const [hintPositions, setHintPositions] = useState<Position[]>([]);
+  const [idleResetNonce, setIdleResetNonce] = useState<number>(0);
   const [isUniversalBombOnBoard, setIsUniversalBombOnBoard] = useState<boolean>(false);
 
   const { effectiveCellSize, effectiveHeartTextSizeClass, effectivePowerUpRingStyles, effectiveLineStrokeWidth, effectiveGameAreaTargetWidth, effectiveGameAreaTargetHeight } = React.useMemo(() => {
@@ -765,15 +772,46 @@ const App: React.FC = () => {
     return (dr === 1 && dc === 0) || (dr === 0 && dc === 1);
   };
 
+  const clearHintAndResetIdleTimer = useCallback(() => {
+    setHintPositions(prev => (prev.length > 0 ? [] : prev));
+    setIdleResetNonce(prev => prev + 1);
+  }, []);
+
+  const isHintEligible = canShowIdleHint({
+    languageSelected,
+    gameStarted,
+    isGameOver,
+    timeLeft,
+    pausePhase,
+    isShuffling,
+    isBoardUpdating,
+    isDragging,
+  });
+
+  useEffect(() => {
+    setHintPositions(prev => (prev.length > 0 ? [] : prev));
+    if (!isHintEligible) return;
+
+    const timeoutId = window.setTimeout(() => {
+      const chain = findHintChain(board);
+      if (chain) {
+        setHintPositions(chain);
+      }
+    }, IDLE_HINT_DELAY_MS);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [isHintEligible, board, idleResetNonce]);
+
   const handleBallMouseDown = useCallback((e: React.MouseEvent | React.TouchEvent, row: number, col: number, ball: Ball) => {
     if (!e.isTrusted) return; // ANTI-BOT CHECK
+    clearHintAndResetIdleTimer();
     if (pausePhase !== 'playing' || isShuffling || isBoardUpdating || !languageSelected || !gameStarted || isGameOver || timeLeft <= 0) return;
     if (ball.powerUpType === 'universalBomb') return;
 
     setIsDragging(true);
     setSelectedBalls([{ row, col, id: ball.id, color: ball.color, powerUpType: ball.powerUpType }]);
     lastHoveredCellRef.current = { row, col }; 
-  }, [pausePhase, isShuffling, isGameOver, timeLeft, gameStarted, languageSelected, isBoardUpdating]);
+  }, [clearHintAndResetIdleTimer, pausePhase, isShuffling, isGameOver, timeLeft, gameStarted, languageSelected, isBoardUpdating]);
   
   const handleBallMouseEnter = useCallback((e: React.MouseEvent, row: number, col: number, ballHovered: Ball | null) => {
     if (!e.isTrusted) return; // ANTI-BOT CHECK
@@ -1040,6 +1078,8 @@ const App: React.FC = () => {
       shuffleTimeoutRef.current = null;
     }
     setIsShuffling(false);
+    setHintPositions([]);
+    setIdleResetNonce(prev => prev + 1);
     setPausePhase('playing');
     setResumeCountdown(RESUME_COUNTDOWN_SECONDS);
     setIsGameOver(false);
@@ -1552,12 +1592,14 @@ const App: React.FC = () => {
               gridRef={gridElementRef} 
               board={board} 
               selectedBalls={selectedBalls} 
+              hintPositions={hintPositions}
               dissolvingBalls={dissolvingBalls} 
               animatingBalls={animatingBalls} 
               activeExplosions={activeExplosions} 
               activeSmallExplosions={activeSmallExplosions}
               onBallMouseDown={handleBallMouseDown} 
               onBallMouseEnter={handleBallMouseEnter} 
+              onBoardInteract={clearHintAndResetIdleTimer}
               backgroundImageUrl={gameBoardBackgroundUrl} 
               backgroundTheme={gameBoardTheme}
               ballStyle={ballStyle} 

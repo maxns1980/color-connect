@@ -57,6 +57,36 @@
       animation: colorBombPulse 1.2s infinite ease-in-out;
     }
 
+    @keyframes idleHintPulse {
+      0%, 100% {
+        transform: scale(1);
+        filter: brightness(1) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
+      }
+      50% {
+        transform: scale(1.09);
+        filter: brightness(1.16) drop-shadow(0 0 12px rgba(254, 240, 138, 0.72));
+      }
+    }
+
+    @keyframes idleHintGlow {
+      0%, 100% {
+        opacity: 0.12;
+        transform: scale(0.92);
+      }
+      50% {
+        opacity: 0.58;
+        transform: scale(1.12);
+      }
+    }
+
+    .animate-idleHintPulse {
+      animation: idleHintPulse 1.4s ease-in-out infinite;
+    }
+
+    .animate-idleHintGlow {
+      animation: idleHintGlow 1.4s ease-in-out infinite;
+    }
+
     @keyframes explosionEffect {
       0% {
         transform: scale(0.2);

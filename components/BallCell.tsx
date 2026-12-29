@@ -9,6 +9,7 @@ interface BallCellProps {
   ball: Ball | null;
   rowIndex: number;
   isSelected: boolean;
+  isHinted?: boolean;
   isDissolving: boolean;
   isFalling: boolean;
   fallSourceRow?: number;
@@ -25,6 +26,7 @@ const BallCellComponent: React.FC<BallCellProps> = ({
   ball,
   rowIndex,
   isSelected,
+  isHinted = false,
   isDissolving,
   isFalling,
   fallSourceRow,
@@ -81,7 +83,18 @@ const BallCellComponent: React.FC<BallCellProps> = ({
       onTouchStart={(e) => onMouseDown(e)} 
     >
       {ball && (
+        <>
+          {isHinted && !isPreview && !isSelected && !isDissolving && !isFalling && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-[8%] rounded-full animate-idleHintGlow"
+              style={{
+                background: 'radial-gradient(circle, rgba(254, 240, 138, 0.52) 0%, rgba(255, 255, 255, 0.22) 48%, transparent 74%)',
+              }}
+            />
+          )}
         <div
+          data-hinted={isHinted && !isPreview && !isSelected && !isDissolving && !isFalling ? 'true' : undefined}
           className={`
             relative
             ${ballDisplaySizeClass} flex items-center justify-center
@@ -90,6 +103,7 @@ const BallCellComponent: React.FC<BallCellProps> = ({
               ? 'opacity-0 scale-75 transition-opacity transition-transform duration-300 ease-in-out'
               : `opacity-100 ${isSelected && !isPreview ? 'scale-110' : 'scale-100'} transition-transform duration-100 ease-in-out`
             }
+            ${isHinted && !isPreview && !isSelected && !isDissolving && !isFalling ? 'animate-idleHintPulse' : ''}
           `}
           style={fallTransformStyle} 
         >
@@ -351,6 +365,7 @@ const BallCellComponent: React.FC<BallCellProps> = ({
             />
           ) : null}
         </div>
+        </>
       )}
     </div>
   );
@@ -371,6 +386,7 @@ const areBallCellPropsEqual = (prevProps: BallCellProps, nextProps: BallCellProp
 
   if (
     prevProps.isSelected !== nextProps.isSelected ||
+    prevProps.isHinted !== nextProps.isHinted ||
     prevProps.isDissolving !== nextProps.isDissolving ||
     prevProps.isFalling !== nextProps.isFalling ||
     prevProps.fallSourceRow !== nextProps.fallSourceRow ||
