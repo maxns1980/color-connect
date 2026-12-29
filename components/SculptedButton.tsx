@@ -17,6 +17,7 @@ interface SculptedButtonProps {
   'aria-label'?: string;
   'aria-pressed'?: boolean;
   'data-start'?: string;
+  'data-testid'?: string;
   key?: any;
   children: React.ReactNode;
 }

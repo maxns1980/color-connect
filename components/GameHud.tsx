@@ -13,6 +13,10 @@ interface GameHudProps {
   isTimeLow: boolean;
   rankDisplay: string | null;
   widthPx: number;
+  onPause?: () => void;
+  pauseLabel?: string;
+  pauseAriaLabel?: string;
+  isPaused?: boolean;
 }
 
 const GameHud: React.FC<GameHudProps> = ({
@@ -25,6 +29,10 @@ const GameHud: React.FC<GameHudProps> = ({
   isTimeLow,
   rankDisplay,
   widthPx,
+  onPause,
+  pauseLabel,
+  pauseAriaLabel,
+  isPaused = false,
 }) => {
   const chrome = getLeaderboardChromePalette(theme);
   const surfaceTokens = getSculptedButtonTokens('secondary', theme, false);
@@ -115,6 +123,37 @@ const GameHud: React.FC<GameHudProps> = ({
             className="w-1.5 h-1.5 rotate-45 shrink-0"
             style={{ backgroundColor: isTimeLow ? '#FB7185' : '#6EE7B7' }}
           />
+          {onPause && (
+            <button
+              type="button"
+              data-testid="game-pause-button"
+              onClick={onPause}
+              disabled={isPaused}
+              aria-label={pauseAriaLabel || pauseLabel || 'Pause'}
+              aria-pressed={isPaused}
+              title={pauseAriaLabel || pauseLabel || 'Pause'}
+              className="ml-1 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl font-semibold text-xs uppercase tracking-[0.06em] transition-all duration-150 hover:brightness-125 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80 disabled:opacity-60 disabled:cursor-default cursor-pointer shrink-0"
+              style={{
+                background: surfaceTokens.background,
+                border: `1px solid ${chrome.logo.rimColor}`,
+                color: chrome.logo.textTop,
+                boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.14)',
+              }}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 16 16"
+                className="w-3.5 h-3.5 shrink-0"
+                fill="currentColor"
+              >
+                <rect x="3" y="2.5" width="3.5" height="11" rx="1" />
+                <rect x="9.5" y="2.5" width="3.5" height="11" rx="1" />
+              </svg>
+              {pauseLabel && (
+                <span className="hidden sm:inline">{pauseLabel}</span>
+              )}
+            </button>
+          )}
         </div>
       </div>
 

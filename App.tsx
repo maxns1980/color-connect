@@ -13,6 +13,7 @@ import LeaderboardTable from './components/LeaderboardTable';
 import UpdateModal from './components/UpdateModal';
 import SculptedButton from './components/SculptedButton';
 import GameHud from './components/GameHud';
+import PauseOverlay from './components/PauseOverlay';
 import CrestRail from './components/CrestRail';
 import VideoCarousel from './components/VideoCarousel';
 import BuyMeACoffeeLink from './components/BuyMeACoffeeLink';
@@ -33,6 +34,17 @@ import {
   resolveMenuBackground,
 } from './lib/backgrounds';
 import { computeGameAreaScale, detectDefaultGridSize } from './lib/device';
+import {
+  PausePhase,
+  RESUME_COUNTDOWN_SECONDS,
+  canTogglePause,
+  getNextPausePhaseOnShortcut,
+  isBoardCovered,
+  isPauseShortcutKey,
+  isTimerActive,
+  shouldIgnorePauseKey,
+  shouldPauseMusic,
+} from './lib/pause';
 import { BoardState, CellState, BallColor, SelectedBallEntity, Position, Ball, HighScoreEntry, BallStyle, ExplosionEffect, GridSizeOption } from './types';
 import { 
   BOARD_ROWS, BOARD_COLS, BALL_COLORS, MIN_MATCH_LENGTH, 
@@ -156,6 +168,14 @@ const allTranslations = {
   game_rank_label: { en: "Rank:", pl: "Miejsce w rankingu:" },
   game_reset_button_text: { en: "Back to Menu", pl: "Powrót do menu" },
   game_reset_button_aria: { en: "Back to Menu", pl: "Powrót do Menu" },
+  game_pause_button_text: { en: "Pause", pl: "Pauza" },
+  game_pause_button_aria: { en: "Pause game (Esc or P)", pl: "Wstrzymaj grę (Esc lub P)" },
+  pause_title: { en: "Pause", pl: "Pauza" },
+  pause_resume_button_text: { en: "Resume", pl: "Wznów" },
+  pause_restart_button_text: { en: "Restart", pl: "Od nowa" },
+  pause_menu_button_text: { en: "Menu", pl: "Menu" },
+  pause_resuming_label: { en: "Resuming in", pl: "Wznowienie za" },
+  pause_hint_shortcut: { en: "Press Esc or P to resume", pl: "Naciśnij Esc lub P, aby wznowić" },
   game_footer_instruction: { en: "Drag to connect balls. Horizontal or vertical lines.", pl: "Przeciągnij, aby połączyć kulki. Linie poziome lub pionowe." },
   gameover_title: { en: "Game Over", pl: "Koniec Gry" },
   gameover_times_up_message: { en: "Time's up!", pl: "Czas minął!" },
@@ -240,6 +260,8 @@ const App: React.FC = () => {
   const activeMenuTheme = resolveMenuBackground(backgroundPreference, randomMenuBackgroundId);
   
   const [gameStarted, setGameStarted] = useState<boolean>(false);
+  const [pausePhase, setPausePhase] = useState<PausePhase>('playing');
+  const [resumeCountdown, setResumeCountdown] = useState<number>(RESUME_COUNTDOWN_SECONDS);
   const [isGameOver, setIsGameOver] = useState<boolean>(false);
   const [gameOverAnimationPhase, setGameOverAnimationPhase] = useState<'initial' | 'score_tally' | 'final_screen'>('initial');
   const [score, setScore] = useState<number>(0);
@@ -384,7 +406,7 @@ const App: React.FC = () => {
     };
 
     const tryPlayAudio = (audioElement: HTMLAudioElement) => {
-      if (isDisposed || !audioElement.paused) return;
+      if (isDisposed || shouldPauseMusic(pausePhase) || musicVolume <= 0 || !audioElement.paused) return;
       const playPromise = audioElement.play();
       if (playPromise && typeof playPromise.then === 'function') {
         playPromise
@@ -392,7 +414,7 @@ const App: React.FC = () => {
             removeGestureUnlockListeners();
           })
           .catch(() => {
-            if (!isDisposed) {
+            if (!isDisposed && !shouldPauseMusic(pausePhase) && musicVolume > 0) {
               window.addEventListener('pointerdown', handleFirstInteraction, { capture: true, passive: true });
               window.addEventListener('keydown', handleFirstInteraction, { capture: true, passive: true });
             }
@@ -401,7 +423,7 @@ const App: React.FC = () => {
     };
 
     function handleFirstInteraction() {
-      if (backgroundMusicRef.current) {
+      if (backgroundMusicRef.current && !shouldPauseMusic(pausePhase) && musicVolume > 0) {
         tryPlayAudio(backgroundMusicRef.current);
       }
     }
@@ -422,7 +444,11 @@ const App: React.FC = () => {
       audio.addEventListener('canplaythrough', handleCanPlayThrough);
       audio.addEventListener('playing', handlePlaying);
       backgroundMusicRef.current = audio;
-      tryPlayAudio(audio);
+      if (shouldPauseMusic(pausePhase) || musicVolume <= 0) {
+        audio.pause();
+      } else {
+        tryPlayAudio(audio);
+      }
     } else {
       audio.volume = musicVolume;
       audio.addEventListener('canplaythrough', handleCanPlayThrough);
@@ -434,7 +460,11 @@ const App: React.FC = () => {
         audio.src = absoluteAudioURL;
         audio.load();
       }
-      tryPlayAudio(audio);
+      if (shouldPauseMusic(pausePhase) || musicVolume <= 0) {
+        audio.pause();
+      } else {
+        tryPlayAudio(audio);
+      }
     }
 
     return () => {
@@ -445,7 +475,7 @@ const App: React.FC = () => {
         audio.removeEventListener('playing', handlePlaying);
       }
     };
-  }, [currentMusicPath, gameStarted, ballStyle, isGameOver]);
+  }, [currentMusicPath, gameStarted, ballStyle, isGameOver, pausePhase, musicVolume]);
   
   useEffect(() => {
     const handleViewportChange = () => {
@@ -611,16 +641,20 @@ const App: React.FC = () => {
   const [selectedBalls, setSelectedBalls] = useState<SelectedBallEntity[]>([]);
   const [isDragging, setIsDragging] = useState<boolean>(false);
 
-  const playSoundEffect = useCallback((soundPath: string) => {
+  const playSoundEffect = useCallback((soundPath: string, volume?: number) => {
     try {
       const audio = new Audio(soundPath);
+      if (typeof volume === 'number') {
+        audio.volume = Math.max(0, Math.min(1, volume));
+      }
       audio.play().catch(() => {});
     } catch (e) {}
   }, []);
 
   useEffect(() => {
-    if (!languageSelected || !gameStarted || isGameOver || timeLeft <= 0) {
+    if (!isTimerActive({ languageSelected, gameStarted, isGameOver, timeLeft, pausePhase })) {
       if (timeLeft <= 0 && !isGameOver && gameStarted && languageSelected) {
+        setPausePhase('playing');
         setIsGameOver(true); 
         playSoundEffect('/sounds/game-over.mp3');
       }
@@ -637,7 +671,30 @@ const App: React.FC = () => {
     }, 1000);
 
     return () => clearInterval(timerId);
-  }, [gameStarted, isGameOver, timeLeft, languageSelected, setIsGameOver, playSoundEffect]);
+  }, [gameStarted, isGameOver, timeLeft, languageSelected, pausePhase, setIsGameOver, playSoundEffect]);
+
+  useEffect(() => {
+    if (pausePhase !== 'resuming') return;
+    if (!canTogglePause({ languageSelected, gameStarted, isGameOver, timeLeft })) {
+      setPausePhase('playing');
+      return;
+    }
+
+    if (musicVolume > 0) {
+      playSoundEffect('/sounds/countdown-tick.mp3', musicVolume);
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      if (resumeCountdown <= 1) {
+        setPausePhase('playing');
+        setResumeCountdown(RESUME_COUNTDOWN_SECONDS);
+      } else {
+        setResumeCountdown(prev => prev - 1);
+      }
+    }, 1000);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [pausePhase, resumeCountdown, languageSelected, gameStarted, isGameOver, timeLeft, musicVolume, playSoundEffect]);
   
   useEffect(() => {
     if (isGameOver) {
@@ -686,17 +743,17 @@ const App: React.FC = () => {
 
   const handleBallMouseDown = useCallback((e: React.MouseEvent | React.TouchEvent, row: number, col: number, ball: Ball) => {
     if (!e.isTrusted) return; // ANTI-BOT CHECK
-    if (isBoardUpdating || !languageSelected || !gameStarted || isGameOver || timeLeft <= 0) return;
+    if (pausePhase !== 'playing' || isBoardUpdating || !languageSelected || !gameStarted || isGameOver || timeLeft <= 0) return;
     if (ball.powerUpType === 'universalBomb') return;
 
     setIsDragging(true);
     setSelectedBalls([{ row, col, id: ball.id, color: ball.color, powerUpType: ball.powerUpType }]);
     lastHoveredCellRef.current = { row, col }; 
-  }, [isGameOver, timeLeft, gameStarted, languageSelected, isBoardUpdating]);
+  }, [pausePhase, isGameOver, timeLeft, gameStarted, languageSelected, isBoardUpdating]);
   
   const handleBallMouseEnter = useCallback((e: React.MouseEvent, row: number, col: number, ballHovered: Ball | null) => {
     if (!e.isTrusted) return; // ANTI-BOT CHECK
-    if (isBoardUpdating || !languageSelected || !gameStarted || isGameOver || timeLeft <= 0 || !isDragging || selectedBalls.length === 0 || !ballHovered) return;
+    if (pausePhase !== 'playing' || isBoardUpdating || !languageSelected || !gameStarted || isGameOver || timeLeft <= 0 || !isDragging || selectedBalls.length === 0 || !ballHovered) return;
     
     const currentHoveredPos: Position = { row, col };
     const lastSelected = selectedBalls[selectedBalls.length - 1];
@@ -902,7 +959,7 @@ const App: React.FC = () => {
       if (lastHoveredCellRef.current && lastHoveredCellRef.current.row === targetRow && lastHoveredCellRef.current.col === targetCol) return; 
       handleBallMouseEnter({isTrusted: true} as any, targetRow, targetCol, board[targetRow][targetCol]); 
     };
-    if (languageSelected && gameStarted && !isGameOver && timeLeft > 0) {
+    if (languageSelected && gameStarted && !isGameOver && timeLeft > 0 && pausePhase === 'playing') {
         document.addEventListener('mouseup', handleMouseUpGlobal);
         document.addEventListener('touchend', handleTouchEndGlobal);
         document.addEventListener('touchmove', handleTouchMoveGlobal, { passive: false }); 
@@ -914,10 +971,45 @@ const App: React.FC = () => {
     };
   }, [
     isDragging, selectedBalls, processMatchAndRefill, isGameOver, timeLeft, gameStarted, languageSelected,
-    board, handleBallMouseEnter, isBoardUpdating, gameAreaScale, effectiveCellSize
+    board, handleBallMouseEnter, isBoardUpdating, gameAreaScale, effectiveCellSize, pausePhase
   ]);
 
+  const handlePauseGame = useCallback(() => {
+    if (!canTogglePause({ languageSelected, gameStarted, isGameOver, timeLeft })) return;
+    setIsDragging(false);
+    setSelectedBalls([]);
+    lastHoveredCellRef.current = null;
+    setResumeCountdown(RESUME_COUNTDOWN_SECONDS);
+    setPausePhase('paused');
+  }, [languageSelected, gameStarted, isGameOver, timeLeft]);
+
+  const handleRequestResume = useCallback(() => {
+    if (!canTogglePause({ languageSelected, gameStarted, isGameOver, timeLeft })) return;
+    setResumeCountdown(RESUME_COUNTDOWN_SECONDS);
+    setPausePhase('resuming');
+  }, [languageSelected, gameStarted, isGameOver, timeLeft]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!isPauseShortcutKey(e.key)) return;
+      if (shouldIgnorePauseKey(e.target as HTMLElement | null)) return;
+      if (!canTogglePause({ languageSelected, gameStarted, isGameOver, timeLeft })) return;
+      e.preventDefault();
+      const next = getNextPausePhaseOnShortcut(pausePhase);
+      if (next === 'paused' && pausePhase === 'playing') {
+        handlePauseGame();
+      } else if (next === 'resuming' && pausePhase === 'paused') {
+        handleRequestResume();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [languageSelected, gameStarted, isGameOver, timeLeft, pausePhase, handlePauseGame, handleRequestResume]);
+
   const handleResetGame = useCallback(() => {
+    setPausePhase('playing');
+    setResumeCountdown(RESUME_COUNTDOWN_SECONDS);
     setIsGameOver(false);
     setGameOverAnimationPhase('initial');
     setScore(0);
@@ -995,8 +1087,12 @@ const App: React.FC = () => {
   }, [handleResetGame, backgroundPreference, ballStyle]);
 
   useEffect(() => {
-    document.body.dataset.state = isGameOver ? 'gameover' : gameStarted ? 'playing' : 'title';
-  }, [gameStarted, isGameOver]);
+    document.body.dataset.state = isGameOver
+      ? 'gameover'
+      : gameStarted
+        ? (pausePhase === 'playing' ? 'playing' : 'paused')
+        : 'title';
+  }, [gameStarted, isGameOver, pausePhase]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1393,6 +1489,10 @@ const App: React.FC = () => {
           isTimeLow={timeLeft <= 10}
           rankDisplay={currentPlayerRankDisplay}
           widthPx={scaledBoardWidthPx}
+          onPause={handlePauseGame}
+          pauseLabel={t('game_pause_button_text')}
+          pauseAriaLabel={t('game_pause_button_aria')}
+          isPaused={pausePhase !== 'playing'}
         />
         <div
           className="relative"
@@ -1404,7 +1504,16 @@ const App: React.FC = () => {
             height: `${effectiveGameAreaTargetHeight * gameAreaScale}px`,
           }}
         >
-          <div style={{ width: 'max-content', transform: `scale(${gameAreaScale})`, transformOrigin: 'top left' }}>
+          <div
+            aria-hidden={isBoardCovered(pausePhase)}
+            style={{
+              width: 'max-content',
+              transform: `scale(${gameAreaScale})`,
+              transformOrigin: 'top left',
+              visibility: isBoardCovered(pausePhase) ? 'hidden' : 'visible',
+              pointerEvents: isBoardCovered(pausePhase) ? 'none' : 'auto',
+            }}
+          >
             <GameBoard 
               gridRef={gridElementRef} 
               board={board} 
@@ -1424,6 +1533,22 @@ const App: React.FC = () => {
               effectivePowerUpRingStyles={effectivePowerUpRingStyles} 
             />
           </div>
+          {pausePhase !== 'playing' && (
+            <PauseOverlay
+              phase={pausePhase}
+              countdown={resumeCountdown}
+              theme={activeBackdropTheme}
+              titleText={t('pause_title')}
+              resumingLabel={t('pause_resuming_label')}
+              resumeLabel={t('pause_resume_button_text')}
+              restartLabel={t('pause_restart_button_text')}
+              menuLabel={t('pause_menu_button_text')}
+              shortcutHint={t('pause_hint_shortcut')}
+              onResume={handleRequestResume}
+              onRestart={handleStartGame}
+              onMenu={handleResetGame}
+            />
+          )}
         </div>
       </div>
       <div className="mt-3.5 flex flex-wrap items-center justify-center gap-3">
