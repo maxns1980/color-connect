@@ -45,6 +45,11 @@ import {
   shouldIgnorePauseKey,
   shouldPauseMusic,
 } from './lib/pause';
+import {
+  SHUFFLE_ANIMATION_DURATION_MS,
+  hasPossibleMoves,
+  shuffleBoardWithMove,
+} from './lib/boardShuffle';
 import { BoardState, CellState, BallColor, SelectedBallEntity, Position, Ball, HighScoreEntry, BallStyle, ExplosionEffect, GridSizeOption } from './types';
 import { 
   BOARD_ROWS, BOARD_COLS, BALL_COLORS, MIN_MATCH_LENGTH, 
@@ -176,6 +181,7 @@ const allTranslations = {
   pause_menu_button_text: { en: "Menu", pl: "Menu" },
   pause_resuming_label: { en: "Resuming in", pl: "Wznowienie za" },
   pause_hint_shortcut: { en: "Press Esc or P to resume", pl: "Naciśnij Esc lub P, aby wznowić" },
+  shuffle_no_moves_message: { en: "No moves — shuffling the board!", pl: "Brak ruchów — mieszam planszę!" },
   game_footer_instruction: { en: "Drag to connect balls. Horizontal or vertical lines.", pl: "Przeciągnij, aby połączyć kulki. Linie poziome lub pionowe." },
   gameover_title: { en: "Game Over", pl: "Koniec Gry" },
   gameover_times_up_message: { en: "Time's up!", pl: "Czas minął!" },
@@ -292,6 +298,8 @@ const App: React.FC = () => {
   const [activeExplosions, setActiveExplosions] = useState<ExplosionEffect[]>([]);
   const [activeSmallExplosions, setActiveSmallExplosions] = useState<ExplosionEffect[]>([]);
   const [isBoardUpdating, setIsBoardUpdating] = useState<boolean>(false);
+  const [isShuffling, setIsShuffling] = useState<boolean>(false);
+  const shuffleTimeoutRef = useRef<number | null>(null);
   const [isUniversalBombOnBoard, setIsUniversalBombOnBoard] = useState<boolean>(false);
 
   const { effectiveCellSize, effectiveHeartTextSizeClass, effectivePowerUpRingStyles, effectiveLineStrokeWidth, effectiveGameAreaTargetWidth, effectiveGameAreaTargetHeight } = React.useMemo(() => {
@@ -599,23 +607,7 @@ const App: React.FC = () => {
   }, [t]);
 
   const checkPossibleMoves = useCallback((currentBoard: BoardState): boolean => {
-    const rows = currentBoard.length;
-    const cols = currentBoard[0].length;
-    for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-            const firstBall = currentBoard[r][c];
-            if (!firstBall || firstBall.powerUpType === 'universalBomb') continue;
-            if (c + 1 < cols) {
-                const secondBall = currentBoard[r][c + 1];
-                if (secondBall && secondBall.powerUpType !== 'universalBomb' && secondBall.color === firstBall.color) return true; 
-            }
-            if (r + 1 < rows) {
-                const secondBall = currentBoard[r + 1][c];
-                if (secondBall && secondBall.powerUpType !== 'universalBomb' && secondBall.color === firstBall.color) return true; 
-            }
-        }
-    }
-    return false; 
+    return hasPossibleMoves(currentBoard);
   }, []);
 
   const createInitialBoard = useCallback((): BoardState => {
@@ -634,6 +626,9 @@ const App: React.FC = () => {
       hasMoves = checkPossibleMoves(newBoard);
       attempts++;
     } while (!hasMoves && attempts < 100);
+    if (!hasMoves) {
+      return shuffleBoardWithMove(newBoard).board;
+    }
     return newBoard;
   }, [checkPossibleMoves]);
   
@@ -651,8 +646,37 @@ const App: React.FC = () => {
     } catch (e) {}
   }, []);
 
+  const triggerBoardShuffle = useCallback((targetBoard: BoardState) => {
+    if (shuffleTimeoutRef.current !== null) {
+      window.clearTimeout(shuffleTimeoutRef.current);
+      shuffleTimeoutRef.current = null;
+    }
+    const { board: shuffledBoard } = shuffleBoardWithMove(targetBoard);
+    setIsDragging(false);
+    setSelectedBalls([]);
+    lastHoveredCellRef.current = null;
+    setIsShuffling(true);
+    setIsBoardUpdating(true);
+    setBoard(shuffledBoard);
+
+    shuffleTimeoutRef.current = window.setTimeout(() => {
+      shuffleTimeoutRef.current = null;
+      setIsShuffling(false);
+      setIsBoardUpdating(false);
+    }, SHUFFLE_ANIMATION_DURATION_MS);
+  }, []);
+
   useEffect(() => {
-    if (!isTimerActive({ languageSelected, gameStarted, isGameOver, timeLeft, pausePhase })) {
+    return () => {
+      if (shuffleTimeoutRef.current !== null) {
+        window.clearTimeout(shuffleTimeoutRef.current);
+        shuffleTimeoutRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isShuffling || !isTimerActive({ languageSelected, gameStarted, isGameOver, timeLeft, pausePhase })) {
       if (timeLeft <= 0 && !isGameOver && gameStarted && languageSelected) {
         setPausePhase('playing');
         setIsGameOver(true); 
@@ -671,7 +695,7 @@ const App: React.FC = () => {
     }, 1000);
 
     return () => clearInterval(timerId);
-  }, [gameStarted, isGameOver, timeLeft, languageSelected, pausePhase, setIsGameOver, playSoundEffect]);
+  }, [gameStarted, isGameOver, timeLeft, languageSelected, pausePhase, isShuffling, setIsGameOver, playSoundEffect]);
 
   useEffect(() => {
     if (pausePhase !== 'resuming') return;
@@ -743,17 +767,17 @@ const App: React.FC = () => {
 
   const handleBallMouseDown = useCallback((e: React.MouseEvent | React.TouchEvent, row: number, col: number, ball: Ball) => {
     if (!e.isTrusted) return; // ANTI-BOT CHECK
-    if (pausePhase !== 'playing' || isBoardUpdating || !languageSelected || !gameStarted || isGameOver || timeLeft <= 0) return;
+    if (pausePhase !== 'playing' || isShuffling || isBoardUpdating || !languageSelected || !gameStarted || isGameOver || timeLeft <= 0) return;
     if (ball.powerUpType === 'universalBomb') return;
 
     setIsDragging(true);
     setSelectedBalls([{ row, col, id: ball.id, color: ball.color, powerUpType: ball.powerUpType }]);
     lastHoveredCellRef.current = { row, col }; 
-  }, [pausePhase, isGameOver, timeLeft, gameStarted, languageSelected, isBoardUpdating]);
+  }, [pausePhase, isShuffling, isGameOver, timeLeft, gameStarted, languageSelected, isBoardUpdating]);
   
   const handleBallMouseEnter = useCallback((e: React.MouseEvent, row: number, col: number, ballHovered: Ball | null) => {
     if (!e.isTrusted) return; // ANTI-BOT CHECK
-    if (pausePhase !== 'playing' || isBoardUpdating || !languageSelected || !gameStarted || isGameOver || timeLeft <= 0 || !isDragging || selectedBalls.length === 0 || !ballHovered) return;
+    if (pausePhase !== 'playing' || isShuffling || isBoardUpdating || !languageSelected || !gameStarted || isGameOver || timeLeft <= 0 || !isDragging || selectedBalls.length === 0 || !ballHovered) return;
     
     const currentHoveredPos: Position = { row, col };
     const lastSelected = selectedBalls[selectedBalls.length - 1];
@@ -921,11 +945,14 @@ const App: React.FC = () => {
 
       setTimeout(() => {
         setAnimatingBalls(new Map());
-        if (!checkPossibleMoves(newBoard)) setIsGameOver(true);
-        setIsBoardUpdating(false);
+        if (!checkPossibleMoves(newBoard)) {
+          triggerBoardShuffle(newBoard);
+        } else {
+          setIsBoardUpdating(false);
+        }
       }, FALL_ANIMATION_DURATION_MS);
     }, DISSOLVE_ANIMATION_DURATION_MS);
-  }, [board, selectedBalls, checkPossibleMoves, setIsGameOver, setScore, setTimeLeft, setBoard, isUniversalBombOnBoard, playSoundEffect]);
+  }, [board, selectedBalls, checkPossibleMoves, triggerBoardShuffle, setScore, setTimeLeft, setBoard, isUniversalBombOnBoard, playSoundEffect]);
 
   useEffect(() => {
     const handleMouseUpGlobal = (e: MouseEvent) => {
@@ -959,7 +986,7 @@ const App: React.FC = () => {
       if (lastHoveredCellRef.current && lastHoveredCellRef.current.row === targetRow && lastHoveredCellRef.current.col === targetCol) return; 
       handleBallMouseEnter({isTrusted: true} as any, targetRow, targetCol, board[targetRow][targetCol]); 
     };
-    if (languageSelected && gameStarted && !isGameOver && timeLeft > 0 && pausePhase === 'playing') {
+    if (languageSelected && gameStarted && !isGameOver && timeLeft > 0 && pausePhase === 'playing' && !isShuffling) {
         document.addEventListener('mouseup', handleMouseUpGlobal);
         document.addEventListener('touchend', handleTouchEndGlobal);
         document.addEventListener('touchmove', handleTouchMoveGlobal, { passive: false }); 
@@ -971,7 +998,7 @@ const App: React.FC = () => {
     };
   }, [
     isDragging, selectedBalls, processMatchAndRefill, isGameOver, timeLeft, gameStarted, languageSelected,
-    board, handleBallMouseEnter, isBoardUpdating, gameAreaScale, effectiveCellSize, pausePhase
+    board, handleBallMouseEnter, isBoardUpdating, gameAreaScale, effectiveCellSize, pausePhase, isShuffling
   ]);
 
   const handlePauseGame = useCallback(() => {
@@ -1008,6 +1035,11 @@ const App: React.FC = () => {
   }, [languageSelected, gameStarted, isGameOver, timeLeft, pausePhase, handlePauseGame, handleRequestResume]);
 
   const handleResetGame = useCallback(() => {
+    if (shuffleTimeoutRef.current !== null) {
+      window.clearTimeout(shuffleTimeoutRef.current);
+      shuffleTimeoutRef.current = null;
+    }
+    setIsShuffling(false);
     setPausePhase('playing');
     setResumeCountdown(RESUME_COUNTDOWN_SECONDS);
     setIsGameOver(false);
@@ -1499,6 +1531,7 @@ const App: React.FC = () => {
           data-testid="game-board-wrapper"
           data-grid-size={currentGridSizeOption}
           data-cell-size={effectiveCellSize}
+          data-shuffling={isShuffling ? 'true' : 'false'}
           style={{
             width: `${scaledBoardWidthPx}px`,
             height: `${effectiveGameAreaTargetHeight * gameAreaScale}px`,
@@ -1506,12 +1539,13 @@ const App: React.FC = () => {
         >
           <div
             aria-hidden={isBoardCovered(pausePhase)}
+            className={isShuffling && !isBoardCovered(pausePhase) ? 'transition-opacity duration-200 opacity-75 animate-pulse' : 'transition-opacity duration-200 opacity-100'}
             style={{
               width: 'max-content',
               transform: `scale(${gameAreaScale})`,
               transformOrigin: 'top left',
               visibility: isBoardCovered(pausePhase) ? 'hidden' : 'visible',
-              pointerEvents: isBoardCovered(pausePhase) ? 'none' : 'auto',
+              pointerEvents: isBoardCovered(pausePhase) || isShuffling ? 'none' : 'auto',
             }}
           >
             <GameBoard 
@@ -1533,6 +1567,47 @@ const App: React.FC = () => {
               effectivePowerUpRingStyles={effectivePowerUpRingStyles} 
             />
           </div>
+          {isShuffling && pausePhase === 'playing' && (
+            <div
+              data-testid="shuffle-notice"
+              role="status"
+              aria-live="polite"
+              className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-4"
+            >
+              <div
+                className="flex flex-col items-center gap-2 rounded-2xl px-5 py-4 text-center backdrop-blur-md max-w-[90%] animate-fadeInScaleUp"
+                style={{
+                  background: gameChrome.panelBg,
+                  border: `1px solid ${gameChrome.logo.rimColor}`,
+                  boxShadow: gameChrome.panelShadow,
+                  animationDuration: '250ms',
+                }}
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  className="w-7 h-7 animate-spin"
+                  style={{ color: gameChrome.scoreText.gold, animationDuration: '900ms' }}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M21 12a9 9 0 0 1-15.5 6.36" />
+                  <path d="M3 12a9 9 0 0 1 15.5-6.36" />
+                  <polyline points="18 2 18.8 6 14.8 6.4" />
+                  <polyline points="6 22 5.2 18 9.2 17.6" />
+                </svg>
+                <p
+                  className="text-sm sm:text-base font-bold tracking-[0.02em] drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)]"
+                  style={{ color: gameChrome.logo.textTop }}
+                >
+                  {t('shuffle_no_moves_message')}
+                </p>
+              </div>
+            </div>
+          )}
           {pausePhase !== 'playing' && (
             <PauseOverlay
               phase={pausePhase}
