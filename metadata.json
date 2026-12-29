@@ -1,7 +1,1 @@
-{
-  "name": "Color Connect Game V3 - Server",
-  "description": "A game where players connect balls of the same color on a grid. Connect at least 2 balls horizontally or vertically to score points. New balls fall from above to fill the gaps.",
-  "requestFramePermissions": [],
-  "prompt": "",
-  "majorCapabilities": []
-}
+{"name":"color-connect v3.5","description":"Imported from GitHub: maxns1980/color-connect","requestFramePermissions":[],"prompt":"","majorCapabilities":[]}

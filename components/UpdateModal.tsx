@@ -1,0 +1,255 @@
+import React, { useId } from 'react';
+import { BackgroundTheme } from '../lib/backgrounds';
+import { getLeaderboardChromePalette } from '../lib/leaderboard';
+import CrestRail from './CrestRail';
+
+interface UpdateRelease {
+  version: string;
+  date: string;
+  featured?: boolean;
+  pl: string[];
+  en?: string[];
+}
+
+const UPDATE_RELEASES: readonly UpdateRelease[] = [
+  {
+    version: 'Update v3.0',
+    date: '29/12/2026',
+    featured: true,
+    pl: [
+      'Nowe rzeźbione logo gry i spójna oprawa ekranów',
+      'Odświeżona tabela Top 10 i Top 3 z medalionami podium',
+      'Automatyczne dopasowanie planszy i rozszerzony wybór teł',
+    ],
+    en: [
+      'New sculpted game emblem and cohesive screen styling',
+      'Redesigned Top 10 & Top 3 leaderboards with podium medallions',
+      'Device-aware board scaling and expanded background picker',
+    ],
+  },
+  {
+    version: 'Update v2.5',
+    date: '18/08/2025',
+    pl: [
+      'Nowe ilustrowane tła graficzne gry',
+      'Wybór tła w Opcjach i szybka zmiana podczas gry',
+    ],
+    en: [
+      'New illustrated game backgrounds',
+      'Background picker in Options and quick live switch',
+    ],
+  },
+  {
+    version: 'Update v2.1',
+    date: '06/06/2025',
+    pl: [
+      '2 dodatkowe utwory: Nie Pytaj i Elektro Rytm',
+      'Dodano dźwięk i animację Bomby Kolorowej',
+    ],
+  },
+];
+
+interface UpdateModalProps {
+  theme: BackgroundTheme | null;
+  onClose: () => void;
+}
+
+const ReleaseBulletList: React.FC<{
+  label: string;
+  items: string[];
+  labelColor: string;
+  bulletColor: string;
+  textColor: string;
+}> = ({ label, items, labelColor, bulletColor, textColor }) => (
+  <div>
+    <h3
+      className="text-[11px] font-bold tracking-[0.16em] uppercase mb-1"
+      style={{ color: labelColor }}
+    >
+      {label}
+    </h3>
+    <ul className="space-y-1 text-[13px] sm:text-sm leading-snug" style={{ color: textColor }}>
+      {items.map((item) => (
+        <li key={item} className="flex items-start gap-2">
+          <span
+            aria-hidden="true"
+            className="text-[10px] leading-[1.35rem] shrink-0"
+            style={{ color: bulletColor }}
+          >
+            ◆
+          </span>
+          <span>{item}</span>
+        </li>
+      ))}
+    </ul>
+  </div>
+);
+
+const UpdateModal: React.FC<UpdateModalProps> = ({ theme, onClose }) => {
+  const uid = useId().replace(/:/g, '');
+  const chrome = getLeaderboardChromePalette(theme);
+
+  return (
+    <div
+      className="fixed inset-0 bg-black/75 backdrop-blur-[2px] flex items-center justify-center z-50 p-3 sm:p-4"
+      aria-modal="true"
+      role="dialog"
+      aria-label="Changelog"
+      onClick={onClose}
+    >
+      <div
+        className="relative w-full max-w-[490px]"
+        style={{ fontFamily: "'Outfit', sans-serif" }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Top ornamental rail matching LeaderboardTable */}
+        <div className="relative z-20 -mb-2 px-5 sm:px-8">
+          <CrestRail
+            uid={uid}
+            position="top"
+            accentStart={chrome.logo.accentStart}
+            accentMid={chrome.logo.accentMid}
+            accentEnd={chrome.logo.accentEnd}
+            strokeDark={chrome.logo.strokeDark}
+          />
+        </div>
+
+        {/* Sculpted obsidian surface */}
+        <div
+          className="relative z-10 rounded-[22px] backdrop-blur-md overflow-hidden px-4 py-4 sm:px-6 sm:py-5"
+          style={{
+            background: chrome.panelBg,
+            border: `1px solid ${chrome.logo.rimColor}`,
+            boxShadow: chrome.panelShadow,
+          }}
+        >
+          {/* Ambient radial glow mirroring TitleLogo halo */}
+          <div
+            className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-[340px] h-[160px] rounded-full opacity-55"
+            style={{
+              background: `radial-gradient(ellipse at center, ${chrome.logo.haloColor} 0%, transparent 72%)`,
+            }}
+            aria-hidden="true"
+          />
+
+          {/* Top bar: subtle hint + accessible close control */}
+          <div className="relative flex items-center justify-between gap-2 mb-3">
+            <span
+              className="text-[11px] font-bold tracking-[0.18em] uppercase"
+              style={{ color: chrome.headerText }}
+            >
+              Changelog
+            </span>
+            <p
+              className="text-[11px] tracking-[0.04em]"
+              style={{ color: chrome.dateText, fontFamily: "'Share Tech Mono', monospace" }}
+            >
+              Tap anywhere to close
+            </p>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close update log"
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-base leading-none transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80 shrink-0"
+              style={{ color: chrome.nameText, border: `1px solid ${chrome.logo.rimColor}` }}
+            >
+              ×
+            </button>
+          </div>
+
+          <div
+            className="h-px w-full mb-3"
+            style={{ background: chrome.dividerGradient }}
+            aria-hidden="true"
+          />
+
+          {/* Scrollable release list */}
+          <div
+            className="relative max-h-[72vh] overflow-y-auto pr-1 space-y-3"
+            style={{ scrollbarWidth: 'thin', scrollbarColor: `${chrome.logo.rimColor} transparent` }}
+          >
+            {UPDATE_RELEASES.map((release, idx) => {
+              const isFeatured = Boolean(release.featured);
+              return (
+                <React.Fragment key={release.version}>
+                  <section
+                    className={`rounded-xl ${isFeatured ? 'p-3.5 sm:p-4' : 'px-2.5 py-2 sm:px-3'}`}
+                    style={
+                      isFeatured
+                        ? {
+                            background: chrome.podiumRowBg.gold,
+                            border: `1px solid ${chrome.podiumBorder.gold}`,
+                          }
+                        : undefined
+                    }
+                  >
+                    <div className="flex items-baseline justify-between gap-3 mb-2">
+                      <h2
+                        className={`font-extrabold tracking-[0.03em] leading-tight ${
+                          isFeatured ? 'text-xl sm:text-[22px]' : 'text-lg sm:text-[19px]'
+                        }`}
+                        style={{
+                          color: isFeatured ? chrome.scoreText.gold : chrome.nameText,
+                          textShadow: isFeatured ? '0 0 18px rgba(244, 202, 115, 0.32)' : 'none',
+                        }}
+                      >
+                        {release.version}
+                      </h2>
+                      <span
+                        className="text-xs font-medium tabular-nums tracking-[0.04em] shrink-0"
+                        style={{ color: chrome.dateText, fontFamily: "'Share Tech Mono', monospace" }}
+                      >
+                        {release.date}
+                      </span>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <ReleaseBulletList
+                        label="Polski"
+                        items={release.pl}
+                        labelColor={chrome.logo.accentStart}
+                        bulletColor={isFeatured ? chrome.logo.accentMid : chrome.logo.accentStart}
+                        textColor={chrome.nameText}
+                      />
+                      {release.en && (
+                        <ReleaseBulletList
+                          label="English"
+                          items={release.en}
+                          labelColor={chrome.logo.accentEnd}
+                          bulletColor={isFeatured ? chrome.logo.accentMid : chrome.logo.accentEnd}
+                          textColor={chrome.nameText}
+                        />
+                      )}
+                    </div>
+                  </section>
+
+                  {!isFeatured && idx < UPDATE_RELEASES.length - 1 && (
+                    <div
+                      className="h-px w-full opacity-55"
+                      style={{ background: chrome.dividerGradient }}
+                      aria-hidden="true"
+                    />
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Bottom ornamental rail matching LeaderboardTable */}
+        <div className="relative z-20 -mt-2 px-7 sm:px-10">
+          <CrestRail
+            uid={uid}
+            position="bottom"
+            accentStart={chrome.logo.accentStart}
+            accentMid={chrome.logo.accentMid}
+            accentEnd={chrome.logo.accentEnd}
+            strokeDark={chrome.logo.strokeDark}
+          />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default UpdateModal;

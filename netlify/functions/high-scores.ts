@@ -1,6 +1,34 @@
-import type { Handler, HandlerEvent } from "@netlify/functions";
-import { connectLambda, getStore } from "@netlify/blobs";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+
+// Stubbed for AI Studio migration (@netlify/functions and @netlify/blobs stripped)
+interface HandlerEvent {
+  httpMethod: string;
+  headers: Record<string, string | undefined>;
+  body?: string | null;
+}
+
+type HandlerResponse = {
+  statusCode: number;
+  headers?: Record<string, string>;
+  body?: string;
+};
+
+type Handler = (event: HandlerEvent) => Promise<HandlerResponse>;
+
+const mockBlobStores = new Map<string, Map<string, unknown>>();
+const connectLambda = (_event: HandlerEvent) => {};
+const getStore = ({ name }: { name: string }) => {
+  let store = mockBlobStores.get(name);
+  if (!store) {
+    store = new Map<string, unknown>();
+    mockBlobStores.set(name, store);
+  }
+  return {
+    get: async (key: string, _opts?: { type?: string }) => store!.get(key) ?? null,
+    setJSON: async (key: string, value: unknown) => { store!.set(key, value); },
+    delete: async (key: string) => { store!.delete(key); },
+  };
+};
 
 /**
  * Secure high-score endpoint for Color Connect.
