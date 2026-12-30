@@ -2,6 +2,82 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import GameBoard from './components/GameBoard';
 import BallCell from './components/BallCell';
+import SceneBackdrop from './components/SceneBackdrop';
+import BackgroundPicker from './components/BackgroundPicker';
+import MusicOptions from './components/MusicOptions';
+import BallStyleOptions from './components/BallStyleOptions';
+import GridSizeOptions from './components/GridSizeOptions';
+import InstructionsPanel from './components/InstructionsPanel';
+import TitleLogo from './components/TitleLogo';
+import LeaderboardTable from './components/LeaderboardTable';
+import UpdateModal from './components/UpdateModal';
+import SculptedButton from './components/SculptedButton';
+import GameHud from './components/GameHud';
+import PauseOverlay from './components/PauseOverlay';
+import CrestRail from './components/CrestRail';
+import VideoCarousel from './components/VideoCarousel';
+import BuyMeACoffeeLink from './components/BuyMeACoffeeLink';
+import { formatLeaderboardScore, getLeaderboardChromePalette } from './lib/leaderboard';
+import { getSculptedButtonTokens } from './lib/buttons';
+import { MUSIC_TRACKS, pickRandomMusicTrack, resolvePlaybackMusicPath } from './lib/music';
+import {
+  BACKGROUND_STORAGE_KEY,
+  BackgroundPreference,
+  BackgroundTheme,
+  ScenicBackgroundId,
+  findBackgroundThemeById,
+  findBackgroundThemeByUrl,
+  getNextScenicBackgroundId,
+  parseStoredBackgroundPreference,
+  pickRandomScenicTheme,
+  resolveGameBackground,
+  resolveMenuBackground,
+} from './lib/backgrounds';
+import { computeGameAreaScale, detectDefaultGridSize } from './lib/device';
+import {
+  PausePhase,
+  RESUME_COUNTDOWN_SECONDS,
+  canTogglePause,
+  getNextPausePhaseOnShortcut,
+  isBoardCovered,
+  isPauseShortcutKey,
+  isTimerActive,
+  shouldIgnorePauseKey,
+  shouldPauseMusic,
+} from './lib/pause';
+import {
+  SHUFFLE_ANIMATION_DURATION_MS,
+  hasPossibleMoves,
+  shuffleBoardWithMove,
+} from './lib/boardShuffle';
+import {
+  IDLE_HINT_DELAY_MS,
+  canShowIdleHint,
+  findHintChain,
+} from './lib/idleHint';
+import {
+  RESTART_CONFIRM_WINDOW_MS,
+  createRestartConfirmation,
+  isRestartShortcutKey,
+  shouldIgnoreRestartKey,
+} from './lib/restart';
+import {
+  DAILY_STREAK_STORAGE_KEY,
+  DailyStreakState,
+  GameMode,
+  createDailyRng,
+  createSeededInitialBoard,
+  generateSeededBall,
+  getUtcDateString,
+  getVisibleStreakCount,
+  parseDailyStreak,
+  updateDailyStreak,
+} from './lib/dailyChallenge';
+import {
+  ExplosionBurstBall,
+  ExplosionBurstEvent,
+  getBoardShakeTier,
+} from './lib/explosions';
 import { BoardState, CellState, BallColor, SelectedBallEntity, Position, Ball, HighScoreEntry, BallStyle, ExplosionEffect, GridSizeOption } from './types';
 import { 
   BOARD_ROWS, BOARD_COLS, BALL_COLORS, MIN_MATCH_LENGTH, 
@@ -41,26 +117,13 @@ const generateRandomBall = (allowPowerUps: boolean = true, preventUniversalBomb:
   };
 };
 
-const MUSIC_TRACKS = [
-  { path: '/sounds/music-track-1.mp3', nameKey: 'music_track_1_name' },
-  { path: '/sounds/music-track-2.mp3', nameKey: 'music_track_2_name' },
-  { path: '/sounds/music-track-3.mp3', nameKey: 'music_track_3_name' },
-  { path: '/sounds/music-track-4.mp3', nameKey: 'music_track_4_name' },
-  { path: '/sounds/music-track-5.mp3', nameKey: 'music_track_5_name' },
-  { path: '/sounds/music-track-6.mp3', nameKey: 'music_track_6_name' },
-  { path: '/sounds/music-track-7.mp3', nameKey: 'music_track_7_name' },
-  { path: '/sounds/music-track-8.mp3', nameKey: 'music_track_8_name' },
-  { path: '/sounds/music-track-9.mp3', nameKey: 'music_track_9_name' },
-  { path: '/sounds/music-track-10.mp3', nameKey: 'music_track_10_name' },
-];
-
 type Language = 'en' | 'pl';
 
 const allTranslations = {
   selectLanguageTitle: { en: "Select Language", pl: "Wybierz Język" },
   languagePolish: { en: "Polski", pl: "Polski" },
   languageEnglish: { en: "English", pl: "English" },
-  welcome_title: { en: "COLOR CONNECT v2.5", pl: "COLOR CONNECT v2.5" },
+  welcome_title: { en: "Color Connect", pl: "Color Connect" },
   welcome_subtitle: { en: "A fast-paced ball connecting puzzle game.", pl: "Szybka gra logiczna polegająca na łączeniu kulek." },
   welcome_instructions_button_text: { en: "How to Play", pl: "Jak Grać?" },
   welcome_options_button_text: { en: "Opcje", pl: "Opcje" }, 
@@ -90,9 +153,11 @@ const allTranslations = {
   options_main_title: { en: "Options", pl: "Opcje" },
   options_music_button_text: { en: "Music Options", pl: "Opcje Muzyki" },
   options_graphics_button_text: { en: "Ball Styles", pl: "STANDARDOWE STYLE KULEK" },
+  options_backgrounds_button_text: { en: "Backgrounds", pl: "Tła Gry" },
   options_grid_size_button_text: { en: "Grid & Ball Size", pl: "Rozmiar Siatki i Kulek"},
   options_back_button_text: { en: "Back to Menu", pl: "Powrót do Menu" }, 
   graphics_options_custom_styles_button_text: { en: "Custom Styles", pl: "NIESTANDARDOWE STYLE KULEK" }, 
+  game_next_background_label: { en: "Next Background", pl: "Zmień tło" },
   music_options_page_title: { en: "Music Options", pl: "Opcje Muzyki" },
   options_volume_label: { en: "Volume", pl: "Głośność" },
   options_volume_aria_label: { en: "Music volume slider", pl: "Suwak głośności muzyki"},
@@ -136,6 +201,19 @@ const allTranslations = {
   game_rank_label: { en: "Rank:", pl: "Miejsce w rankingu:" },
   game_reset_button_text: { en: "Back to Menu", pl: "Powrót do menu" },
   game_reset_button_aria: { en: "Back to Menu", pl: "Powrót do Menu" },
+  game_restart_button_text: { en: "Restart", pl: "Od nowa" },
+  game_restart_confirm_text: { en: "Sure?", pl: "Na pewno?" },
+  game_restart_button_aria: { en: "Restart game (R). Click twice to confirm.", pl: "Rozpocznij rundę od nowa (R). Kliknij dwukrotnie, aby potwierdzić." },
+  game_restart_confirm_aria: { en: "Click again or press R within 3 seconds to restart", pl: "Kliknij ponownie lub naciśnij R w ciągu 3 sekund, aby zrestartować" },
+  game_pause_button_text: { en: "Pause", pl: "Pauza" },
+  game_pause_button_aria: { en: "Pause game (Esc or P)", pl: "Wstrzymaj grę (Esc lub P)" },
+  pause_title: { en: "Pause", pl: "Pauza" },
+  pause_resume_button_text: { en: "Resume", pl: "Wznów" },
+  pause_restart_button_text: { en: "Restart", pl: "Od nowa" },
+  pause_menu_button_text: { en: "Menu", pl: "Menu" },
+  pause_resuming_label: { en: "Resuming in", pl: "Wznowienie za" },
+  pause_hint_shortcut: { en: "Press Esc or P to resume", pl: "Naciśnij Esc lub P, aby wznowić" },
+  shuffle_no_moves_message: { en: "No moves — shuffling the board!", pl: "Brak ruchów — mieszam planszę!" },
   game_footer_instruction: { en: "Drag to connect balls. Horizontal or vertical lines.", pl: "Przeciągnij, aby połączyć kulki. Linie poziome lub pionowe." },
   gameover_title: { en: "Game Over", pl: "Koniec Gry" },
   gameover_times_up_message: { en: "Time's up!", pl: "Czas minął!" },
@@ -152,6 +230,15 @@ const allTranslations = {
   api_error_load_scores: { en: "Error loading scores. Please try again later.", pl: "Błąd ładowania wyników. Spróbuj ponownie później." },
   api_error_submit_score: { en: "Error submitting score. Please try again.", pl: "Błąd zapisu wyniku. Spróbuj ponownie." },
   popup_update_close_button: { en: "Close", pl: "Zamknij" },
+  daily_challenge_button_text: { en: "Daily Challenge", pl: "Wyzwanie Dnia" },
+  daily_challenge_button_aria: { en: "Start Daily Challenge", pl: "Rozpocznij Wyzwanie Dnia" },
+  daily_challenge_hud_label: { en: "Daily Challenge", pl: "Wyzwanie Dnia" },
+  daily_leaderboard_title: { en: "Daily Ranking", pl: "Ranking Dnia" },
+  daily_leaderboard_empty: { en: "No daily scores yet. Be the first today!", pl: "Brak wyników dnia. Bądź pierwszy dziś!" },
+  leaderboard_tab_general: { en: "General", pl: "Ogólny" },
+  leaderboard_tab_daily: { en: "Daily", pl: "Dzienny" },
+  daily_streak_aria: { en: "Daily challenge streak: {count} days", pl: "Seria Wyzwania Dnia: {count} dni" },
+  daily_retry_button_text: { en: "Play Again", pl: "Zagraj ponownie" },
 };
 
 const AnimatedScore: React.FC<{ finalScore: number }> = ({ finalScore }) => {
@@ -195,26 +282,57 @@ const App: React.FC = () => {
   const [languageSelected, setLanguageSelected] = useState<boolean>(false);
   const [showInstructionsPage, setShowInstructionsPage] = useState<boolean>(false); 
   const [showOptionsPage, setShowOptionsPage] = useState<boolean>(false); 
-  const [currentOptionsView, setCurrentOptionsView] = useState<'main' | 'music' | 'graphics' | 'graphics_custom' | 'grid_size'>('main');
+  const [currentOptionsView, setCurrentOptionsView] = useState<'main' | 'music' | 'graphics' | 'graphics_custom' | 'backgrounds' | 'grid_size'>('main');
   const [ballStyle, setBallStyle] = useState<BallStyle>('default');
-  const [currentGridSizeOption, setCurrentGridSizeOption] = useState<GridSizeOption>('smartphone');
+  const [currentGridSizeOption, setCurrentGridSizeOption] = useState<GridSizeOption>(() => detectDefaultGridSize());
+  const hasUserSelectedGridSizeRef = useRef<boolean>(false);
   const [showFullLeaderboardPage, setShowFullLeaderboardPage] = useState<boolean>(false);
-  const [currentMusicPath, setCurrentMusicPath] = useState<string>(MUSIC_TRACKS[0].path); 
+  const [currentMusicPath, setCurrentMusicPath] = useState<string>(() => pickRandomMusicTrack().path);
   const [musicVolume, setMusicVolume] = useState<number>(0.4); 
   const [showUpdatePopup, setShowUpdatePopup] = useState<boolean>(true);
 
+  const [backgroundPreference, setBackgroundPreference] = useState<BackgroundPreference>(() => {
+    if (typeof window === 'undefined') return 'random';
+    try {
+      return parseStoredBackgroundPreference(window.localStorage.getItem(BACKGROUND_STORAGE_KEY));
+    } catch {
+      return 'random';
+    }
+  });
+  const [randomMenuBackgroundId] = useState<ScenicBackgroundId>(() => pickRandomScenicTheme().id);
   const [gameAreaScale, setGameAreaScale] = useState<number>(1);
   const [gameBoardBackgroundUrl, setGameBoardBackgroundUrl] = useState<string | null>(null);
+  const [gameBoardTheme, setGameBoardTheme] = useState<BackgroundTheme | null>(null);
+
+  const activeMenuTheme = resolveMenuBackground(backgroundPreference, randomMenuBackgroundId);
   
   const [gameStarted, setGameStarted] = useState<boolean>(false);
+  const [gameMode, setGameMode] = useState<GameMode>('normal');
+  const [dailyChallengeDate, setDailyChallengeDate] = useState<string>(() => getUtcDateString());
+  const dailyRngRef = useRef<(() => number) | null>(null);
+  const [dailyStreak, setDailyStreak] = useState<DailyStreakState>(() => {
+    if (typeof window === 'undefined') return { lastCompletedDate: null, streak: 0 };
+    try {
+      return parseDailyStreak(window.localStorage.getItem(DAILY_STREAK_STORAGE_KEY));
+    } catch {
+      return { lastCompletedDate: null, streak: 0 };
+    }
+  });
+  const hasUpdatedStreakThisRoundRef = useRef<boolean>(false);
+  const [leaderboardTab, setLeaderboardTab] = useState<GameMode>('normal');
+  const [pausePhase, setPausePhase] = useState<PausePhase>('playing');
+  const [resumeCountdown, setResumeCountdown] = useState<number>(RESUME_COUNTDOWN_SECONDS);
   const [isGameOver, setIsGameOver] = useState<boolean>(false);
   const [gameOverAnimationPhase, setGameOverAnimationPhase] = useState<'initial' | 'score_tally' | 'final_screen'>('initial');
   const [score, setScore] = useState<number>(0);
   const [timeLeft, setTimeLeft] = useState<number>(GAME_DURATION_SECONDS);
 
   const [highScores, setHighScores] = useState<HighScoreEntry[]>([]);
+  const [dailyHighScores, setDailyHighScores] = useState<HighScoreEntry[]>([]);
   const [isLoadingScores, setIsLoadingScores] = useState<boolean>(false);
+  const [isLoadingDailyScores, setIsLoadingDailyScores] = useState<boolean>(false);
   const [scoresError, setScoresError] = useState<string | null>(null);
+  const [dailyScoresError, setDailyScoresError] = useState<string | null>(null);
   const [playerName, setPlayerName] = useState<string>("");
   const [showNameInput, setShowNameInput] = useState<boolean>(false);
   const [hasSubmittedScoreThisSession, setHasSubmittedScoreThisSession] = useState<boolean>(false);
@@ -236,10 +354,22 @@ const App: React.FC = () => {
   const [animatingBalls, setAnimatingBalls] = useState<Map<string, { fromRow: number }>>(new Map());
   const [activeExplosions, setActiveExplosions] = useState<ExplosionEffect[]>([]);
   const [activeSmallExplosions, setActiveSmallExplosions] = useState<ExplosionEffect[]>([]);
+  const [burstEvents, setBurstEvents] = useState<ExplosionBurstEvent[]>([]);
+  const [burstResetToken, setBurstResetToken] = useState<number>(0);
+  const [boardShake, setBoardShake] = useState<{ tier: 'none' | 'large' | 'bomb'; nonce: number }>({ tier: 'none', nonce: 0 });
+  const boardShakeTimeoutRef = useRef<number | null>(null);
+  const burstCleanupTimeoutsRef = useRef<number[]>([]);
   const [isBoardUpdating, setIsBoardUpdating] = useState<boolean>(false);
+  const [isShuffling, setIsShuffling] = useState<boolean>(false);
+  const shuffleTimeoutRef = useRef<number | null>(null);
+  const [hintPositions, setHintPositions] = useState<Position[]>([]);
+  const [idleResetNonce, setIdleResetNonce] = useState<number>(0);
+  const [isRestartConfirming, setIsRestartConfirming] = useState<boolean>(false);
+  const restartConfirmRef = useRef(createRestartConfirmation(RESTART_CONFIRM_WINDOW_MS));
+  const restartConfirmTimeoutRef = useRef<number | null>(null);
   const [isUniversalBombOnBoard, setIsUniversalBombOnBoard] = useState<boolean>(false);
 
-  const { effectiveCellSize, effectiveHeartTextSizeClass, effectivePowerUpRingStyles, effectiveLineStrokeWidth, effectiveGameAreaTargetWidth } = React.useMemo(() => {
+  const { effectiveCellSize, effectiveHeartTextSizeClass, effectivePowerUpRingStyles, effectiveLineStrokeWidth, effectiveGameAreaTargetWidth, effectiveGameAreaTargetHeight } = React.useMemo(() => {
     let cellSize = SMARTPHONE_CELL_SIZE_PX;
     let heartText = 'text-4xl';
     let powerUpRing = { inset: 'inset-[-5px]', border: 'border-[3px]' };
@@ -261,14 +391,16 @@ const App: React.FC = () => {
       powerUpRing = { inset: 'inset-[-11px]', border: 'border-[6px]' }; 
       lineStroke = "14"; 
     }
-    const gameAreaTarget = cellSize * BOARD_COLS + 16; 
+    const gameAreaTargetWidth = cellSize * BOARD_COLS + 16;
+    const gameAreaTargetHeight = cellSize * BOARD_ROWS + 16;
 
     return {
       effectiveCellSize: cellSize,
       effectiveHeartTextSizeClass: heartText,
       effectivePowerUpRingStyles: powerUpRing,
       effectiveLineStrokeWidth: lineStroke,
-      effectiveGameAreaTargetWidth: gameAreaTarget
+      effectiveGameAreaTargetWidth: gameAreaTargetWidth,
+      effectiveGameAreaTargetHeight: gameAreaTargetHeight
     };
   }, [currentGridSizeOption]);
 
@@ -298,107 +430,171 @@ const App: React.FC = () => {
       setIsLoadingScores(true);
       setScoresError(null);
       try {
-        if (!supabase.auth) {
-            setScoresError("Supabase client not configured.");
-            setHighScores([]);
-            setIsLoadingScores(false);
-            return;
+        const response = await fetch('/api/high-scores', {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        });
+        if (!response.ok) {
+          throw new Error(`Read failed: ${response.status}`);
         }
-        const { data, error } = await supabase
-          .from('high_scores')
-          .select('name, score, date')
-          .order('score', { ascending: false })
-          .limit(MAX_HIGH_SCORES);
-
-        if (error) throw error;
-        setHighScores(data as HighScoreEntry[] || []); 
+        const data = await response.json();
+        setHighScores(Array.isArray(data) ? (data as HighScoreEntry[]) : []);
       } catch (error: any) {
         console.error("Error fetching high scores:", error);
         setScoresError(error.message || t('api_error_load_scores'));
-        setHighScores([]); 
+        setHighScores([]);
       } finally {
         setIsLoadingScores(false);
       }
     };
 
+    const fetchDailyScores = async () => {
+      setIsLoadingDailyScores(true);
+      setDailyScoresError(null);
+      try {
+        const response = await fetch('/api/high-scores?mode=daily', {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        });
+        if (!response.ok) {
+          throw new Error(`Read failed: ${response.status}`);
+        }
+        const data = await response.json();
+        setDailyHighScores(Array.isArray(data) ? (data as HighScoreEntry[]) : []);
+      } catch (error: any) {
+        console.error("Error fetching daily high scores:", error);
+        setDailyScoresError(error.message || t('api_error_load_scores'));
+        setDailyHighScores([]);
+      } finally {
+        setIsLoadingDailyScores(false);
+      }
+    };
+
     fetchHighScores();
+    fetchDailyScores();
   }, [languageSelected, t]);
 
   useEffect(() => {
-    if (!languageSelected) {
-      if (backgroundMusicRef.current && !backgroundMusicRef.current.paused) {
-        backgroundMusicRef.current.pause();
-      }
-      return;
+    if (backgroundMusicRef.current) {
+      backgroundMusicRef.current.volume = musicVolume;
     }
+  }, [musicVolume]);
+
+  useEffect(() => {
     let audio = backgroundMusicRef.current;
-    let pathForAudioPlayback = currentMusicPath; 
-    
-    if (gameStarted && !isGameOver) {
-      if (ballStyle === 'nintendo_png') {
-        pathForAudioPlayback = '/sounds/nintendo.mp3'; 
-      } else if (ballStyle === 'polityk_png') {
-        pathForAudioPlayback = '/sounds/polityk.mp3';
-      } else if (ballStyle === 'flag2_png') {
-        pathForAudioPlayback = '/sounds/flag2-music.mp3';
+    const pathForAudioPlayback = resolvePlaybackMusicPath({
+      selectedTrackPath: currentMusicPath,
+      gameStarted,
+      isGameOver,
+      ballStyle,
+    });
+    document.body.dataset.musicTrack = pathForAudioPlayback;
+
+    const absoluteAudioURL = new URL(pathForAudioPlayback, window.location.origin).href;
+    let isDisposed = false;
+
+    const removeGestureUnlockListeners = () => {
+      window.removeEventListener('pointerdown', handleFirstInteraction, true);
+      window.removeEventListener('keydown', handleFirstInteraction, true);
+    };
+
+    const tryPlayAudio = (audioElement: HTMLAudioElement) => {
+      if (isDisposed || shouldPauseMusic(pausePhase) || musicVolume <= 0 || !audioElement.paused) return;
+      const playPromise = audioElement.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => {
+            removeGestureUnlockListeners();
+          })
+          .catch(() => {
+            if (!isDisposed && !shouldPauseMusic(pausePhase) && musicVolume > 0) {
+              window.addEventListener('pointerdown', handleFirstInteraction, { capture: true, passive: true });
+              window.addEventListener('keydown', handleFirstInteraction, { capture: true, passive: true });
+            }
+          });
+      }
+    };
+
+    function handleFirstInteraction() {
+      if (backgroundMusicRef.current && !shouldPauseMusic(pausePhase) && musicVolume > 0) {
+        tryPlayAudio(backgroundMusicRef.current);
       }
     }
 
-    const absoluteAudioURL = new URL(pathForAudioPlayback, window.location.origin).href;
-    const playWhenReady = (audioElement: HTMLAudioElement) => {
-      if (audioElement.paused && audioElement.readyState >= HTMLMediaElement.HAVE_ENOUGH_DATA) {
-        audioElement.play().catch(() => {});
-      }
-    };
     const handleCanPlayThrough = (event: Event) => {
       const audioElement = event.target as HTMLAudioElement;
-      playWhenReady(audioElement);
+      tryPlayAudio(audioElement);
     };
+
+    const handlePlaying = () => {
+      removeGestureUnlockListeners();
+    };
+
     if (!audio) {
       audio = new Audio(absoluteAudioURL);
       audio.loop = true;
-      audio.volume = musicVolume; 
+      audio.volume = musicVolume;
       audio.addEventListener('canplaythrough', handleCanPlayThrough);
+      audio.addEventListener('playing', handlePlaying);
       backgroundMusicRef.current = audio;
-      playWhenReady(audio); 
+      if (shouldPauseMusic(pausePhase) || musicVolume <= 0) {
+        audio.pause();
+      } else {
+        tryPlayAudio(audio);
+      }
     } else {
-      audio.volume = musicVolume; 
+      audio.volume = musicVolume;
+      audio.addEventListener('canplaythrough', handleCanPlayThrough);
+      audio.addEventListener('playing', handlePlaying);
       const currentAudioSrcNormalized = new URL(audio.src, window.location.origin).pathname;
       const desiredSrcNormalized = new URL(pathForAudioPlayback, window.location.origin).pathname;
       if (currentAudioSrcNormalized !== desiredSrcNormalized) {
-        audio.removeEventListener('canplaythrough', handleCanPlayThrough);
         audio.pause();
-        audio.src = absoluteAudioURL; 
-        audio.addEventListener('canplaythrough', handleCanPlayThrough);
-        audio.load(); 
-        playWhenReady(audio); 
+        audio.src = absoluteAudioURL;
+        audio.load();
+      }
+      if (shouldPauseMusic(pausePhase) || musicVolume <= 0) {
+        audio.pause();
       } else {
-         playWhenReady(audio); 
+        tryPlayAudio(audio);
       }
     }
+
     return () => {
-      if (audio) audio.removeEventListener('canplaythrough', handleCanPlayThrough);
+      isDisposed = true;
+      removeGestureUnlockListeners();
+      if (audio) {
+        audio.removeEventListener('canplaythrough', handleCanPlayThrough);
+        audio.removeEventListener('playing', handlePlaying);
+      }
     };
-  }, [languageSelected, currentMusicPath, musicVolume, gameStarted, ballStyle, isGameOver]);
+  }, [currentMusicPath, gameStarted, ballStyle, isGameOver, pausePhase, musicVolume]);
   
   useEffect(() => {
-    const calculateScale = () => {
+    const handleViewportChange = () => {
+      if (!hasUserSelectedGridSizeRef.current) {
+        const detectedSize = detectDefaultGridSize();
+        setCurrentGridSizeOption((prev) => (prev === detectedSize ? prev : detectedSize));
+      }
       if (!gameStarted) {
-        setGameAreaScale(1); 
+        setGameAreaScale(1);
         return;
       }
-      const screenWidth = window.innerWidth;
-      if (screenWidth < effectiveGameAreaTargetWidth) {
-        const newScale = screenWidth / effectiveGameAreaTargetWidth;
-        setGameAreaScale(Math.min(1, newScale)); 
-      } else {
-        setGameAreaScale(1);
-      }
+      setGameAreaScale(
+        computeGameAreaScale({
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+          targetWidth: effectiveGameAreaTargetWidth,
+          targetHeight: effectiveGameAreaTargetHeight,
+          horizontalPadding: 16,
+          verticalChromeHeight: 238,
+        })
+      );
     };
-    calculateScale(); 
-    window.addEventListener('resize', calculateScale);
-    return () => window.removeEventListener('resize', calculateScale);
-  }, [gameStarted, effectiveGameAreaTargetWidth]);
+    handleViewportChange();
+    window.addEventListener('resize', handleViewportChange);
+    return () => window.removeEventListener('resize', handleViewportChange);
+  }, [gameStarted, effectiveGameAreaTargetWidth, effectiveGameAreaTargetHeight]);
 
   useEffect(() => {
     if (gameStarted && !isGameOver) {
@@ -414,30 +610,7 @@ const App: React.FC = () => {
     }
   }, [gameStarted, isGameOver, ballStyle]);
 
-  useEffect(() => {
-    let timerId: number | undefined;
-    const handleDocumentInteraction = (e: PointerEvent) => {
-      if (!e.isTrusted) return;
-      setShowUpdatePopup(false);
-    };
 
-    if (!languageSelected && showUpdatePopup) {
-      timerId = window.setTimeout(() => {
-        setShowUpdatePopup(false);
-      }, 8000);
-
-      document.addEventListener('pointerdown', handleDocumentInteraction);
-
-      return () => {
-        clearTimeout(timerId);
-        document.removeEventListener('pointerdown', handleDocumentInteraction);
-      };
-    }
-    return () => {
-      clearTimeout(timerId);
-      document.removeEventListener('pointerdown', handleDocumentInteraction);
-    };
-  }, [languageSelected, showUpdatePopup]);
 
   // Scores are submitted ONLY through the Netlify function, which verifies
   // the one-time game token, elapsed time and score plausibility before
@@ -474,16 +647,31 @@ const App: React.FC = () => {
 
       gameTokenRef.current = null; // token is one-time
       const updatedScoresData = await response.json().catch(() => null);
-      if (Array.isArray(updatedScoresData) && updatedScoresData.length > 0) {
-        setHighScores(updatedScoresData as HighScoreEntry[]);
-      } else if (supabase.auth) {
-        // Score saved but no list returned; re-read publicly via anon key.
-        const { data } = await supabase
-          .from('high_scores')
-          .select('name, score, date')
-          .order('score', { ascending: false })
-          .limit(MAX_HIGH_SCORES);
-        if (data) setHighScores(data as HighScoreEntry[]);
+      if (gameMode === 'daily') {
+        if (Array.isArray(updatedScoresData) && updatedScoresData.length > 0) {
+          setDailyHighScores(updatedScoresData as HighScoreEntry[]);
+        } else if (supabase.auth) {
+          const { data } = await supabase
+            .from('high_scores')
+            .select('name, score, date')
+            .eq('challenge_date', dailyChallengeDate)
+            .order('score', { ascending: false })
+            .limit(MAX_HIGH_SCORES);
+          if (data) setDailyHighScores(data as HighScoreEntry[]);
+        }
+      } else {
+        if (Array.isArray(updatedScoresData) && updatedScoresData.length > 0) {
+          setHighScores(updatedScoresData as HighScoreEntry[]);
+        } else if (supabase.auth) {
+          // Score saved but no list returned; re-read publicly via anon key.
+          const { data } = await supabase
+            .from('high_scores')
+            .select('name, score, date')
+            .is('challenge_date', null)
+            .order('score', { ascending: false })
+            .limit(MAX_HIGH_SCORES);
+          if (data) setHighScores(data as HighScoreEntry[]);
+        }
       }
       return true;
     } catch (error: any) {
@@ -493,26 +681,10 @@ const App: React.FC = () => {
     } finally {
       setIsLoadingScores(false);
     }
-  }, [t]);
+  }, [t, gameMode, dailyChallengeDate]);
 
   const checkPossibleMoves = useCallback((currentBoard: BoardState): boolean => {
-    const rows = currentBoard.length;
-    const cols = currentBoard[0].length;
-    for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-            const firstBall = currentBoard[r][c];
-            if (!firstBall || firstBall.powerUpType === 'universalBomb') continue;
-            if (c + 1 < cols) {
-                const secondBall = currentBoard[r][c + 1];
-                if (secondBall && secondBall.powerUpType !== 'universalBomb' && secondBall.color === firstBall.color) return true; 
-            }
-            if (r + 1 < rows) {
-                const secondBall = currentBoard[r + 1][c];
-                if (secondBall && secondBall.powerUpType !== 'universalBomb' && secondBall.color === firstBall.color) return true; 
-            }
-        }
-    }
-    return false; 
+    return hasPossibleMoves(currentBoard);
   }, []);
 
   const createInitialBoard = useCallback((): BoardState => {
@@ -531,6 +703,9 @@ const App: React.FC = () => {
       hasMoves = checkPossibleMoves(newBoard);
       attempts++;
     } while (!hasMoves && attempts < 100);
+    if (!hasMoves) {
+      return shuffleBoardWithMove(newBoard).board;
+    }
     return newBoard;
   }, [checkPossibleMoves]);
   
@@ -538,16 +713,68 @@ const App: React.FC = () => {
   const [selectedBalls, setSelectedBalls] = useState<SelectedBallEntity[]>([]);
   const [isDragging, setIsDragging] = useState<boolean>(false);
 
-  const playSoundEffect = useCallback((soundPath: string) => {
+  const playSoundEffect = useCallback((soundPath: string, volume?: number) => {
     try {
       const audio = new Audio(soundPath);
+      if (typeof volume === 'number') {
+        audio.volume = Math.max(0, Math.min(1, volume));
+      }
       audio.play().catch(() => {});
     } catch (e) {}
   }, []);
 
+  const triggerBoardShuffle = useCallback((targetBoard: BoardState) => {
+    if (shuffleTimeoutRef.current !== null) {
+      window.clearTimeout(shuffleTimeoutRef.current);
+      shuffleTimeoutRef.current = null;
+    }
+    const { board: shuffledBoard } = shuffleBoardWithMove(targetBoard, dailyRngRef.current ?? Math.random);
+    setIsDragging(false);
+    setSelectedBalls([]);
+    lastHoveredCellRef.current = null;
+    setIsShuffling(true);
+    setIsBoardUpdating(true);
+    setBoard(shuffledBoard);
+
+    shuffleTimeoutRef.current = window.setTimeout(() => {
+      shuffleTimeoutRef.current = null;
+      setIsShuffling(false);
+      setIsBoardUpdating(false);
+    }, SHUFFLE_ANIMATION_DURATION_MS);
+  }, []);
+
+  const clearRestartConfirmation = useCallback(() => {
+    if (restartConfirmTimeoutRef.current !== null) {
+      window.clearTimeout(restartConfirmTimeoutRef.current);
+      restartConfirmTimeoutRef.current = null;
+    }
+    restartConfirmRef.current.reset();
+    setIsRestartConfirming(false);
+  }, []);
+
   useEffect(() => {
-    if (!languageSelected || !gameStarted || isGameOver || timeLeft <= 0) {
+    return () => {
+      if (shuffleTimeoutRef.current !== null) {
+        window.clearTimeout(shuffleTimeoutRef.current);
+        shuffleTimeoutRef.current = null;
+      }
+      if (restartConfirmTimeoutRef.current !== null) {
+        window.clearTimeout(restartConfirmTimeoutRef.current);
+        restartConfirmTimeoutRef.current = null;
+      }
+      if (boardShakeTimeoutRef.current !== null) {
+        window.clearTimeout(boardShakeTimeoutRef.current);
+        boardShakeTimeoutRef.current = null;
+      }
+      burstCleanupTimeoutsRef.current.forEach((id) => window.clearTimeout(id));
+      burstCleanupTimeoutsRef.current = [];
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isShuffling || !isTimerActive({ languageSelected, gameStarted, isGameOver, timeLeft, pausePhase })) {
       if (timeLeft <= 0 && !isGameOver && gameStarted && languageSelected) {
+        setPausePhase('playing');
         setIsGameOver(true); 
         playSoundEffect('/sounds/game-over.mp3');
       }
@@ -564,12 +791,48 @@ const App: React.FC = () => {
     }, 1000);
 
     return () => clearInterval(timerId);
-  }, [gameStarted, isGameOver, timeLeft, languageSelected, setIsGameOver, playSoundEffect]);
+  }, [gameStarted, isGameOver, timeLeft, languageSelected, pausePhase, isShuffling, setIsGameOver, playSoundEffect]);
+
+  useEffect(() => {
+    if (pausePhase !== 'resuming') return;
+    if (!canTogglePause({ languageSelected, gameStarted, isGameOver, timeLeft })) {
+      setPausePhase('playing');
+      return;
+    }
+
+    if (musicVolume > 0) {
+      playSoundEffect('/sounds/countdown-tick.mp3', musicVolume);
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      if (resumeCountdown <= 1) {
+        setPausePhase('playing');
+        setResumeCountdown(RESUME_COUNTDOWN_SECONDS);
+      } else {
+        setResumeCountdown(prev => prev - 1);
+      }
+    }, 1000);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [pausePhase, resumeCountdown, languageSelected, gameStarted, isGameOver, timeLeft, musicVolume, playSoundEffect]);
   
   useEffect(() => {
     if (isGameOver) {
+      if (gameMode === 'daily' && timeLeft <= 0 && !hasUpdatedStreakThisRoundRef.current) {
+        hasUpdatedStreakThisRoundRef.current = true;
+        setDailyStreak(prev => {
+          const updated = updateDailyStreak(prev, dailyChallengeDate);
+          try {
+            window.localStorage.setItem(DAILY_STREAK_STORAGE_KEY, JSON.stringify(updated));
+          } catch {
+            // Ignore storage quota or privacy-mode errors
+          }
+          return updated;
+        });
+      }
+      const activeBoardScores = gameMode === 'daily' ? dailyHighScores : highScores;
       if (!hasSubmittedScoreThisSession && score > 0) {
-        const qualifies = highScores.length < MAX_HIGH_SCORES || score > (highScores[MAX_HIGH_SCORES - 1]?.score || 0);
+        const qualifies = activeBoardScores.length < MAX_HIGH_SCORES || score > (activeBoardScores[MAX_HIGH_SCORES - 1]?.score || 0);
         setShowNameInput(qualifies);
       } else {
         setShowNameInput(false); 
@@ -577,7 +840,7 @@ const App: React.FC = () => {
     } else {
       setShowNameInput(false);
     }
-  }, [isGameOver, score, highScores, hasSubmittedScoreThisSession]);
+  }, [isGameOver, score, highScores, dailyHighScores, gameMode, dailyChallengeDate, timeLeft, hasSubmittedScoreThisSession]);
   
   useEffect(() => {
     if (isGameOver) {
@@ -593,8 +856,9 @@ const App: React.FC = () => {
       setCurrentPlayerRankDisplay(null);
       return;
     }
+    const activeScores = gameMode === 'daily' ? dailyHighScores : highScores;
     let scoresBetterThanCurrent = 0;
-    for (const hs of highScores) {
+    for (const hs of activeScores) {
       if (hs.score > score) scoresBetterThanCurrent++;
     }
     const playerRank = scoresBetterThanCurrent + 1;
@@ -603,7 +867,7 @@ const App: React.FC = () => {
     } else {
       setCurrentPlayerRankDisplay(null);
     }
-  }, [score, highScores, gameStarted, isGameOver, t]);
+  }, [score, highScores, dailyHighScores, gameMode, gameStarted, isGameOver, t]);
 
   const isAdjacent = (pos1: Position, pos2: Position): boolean => {
     const dr = Math.abs(pos1.row - pos2.row);
@@ -611,19 +875,50 @@ const App: React.FC = () => {
     return (dr === 1 && dc === 0) || (dr === 0 && dc === 1);
   };
 
+  const clearHintAndResetIdleTimer = useCallback(() => {
+    setHintPositions(prev => (prev.length > 0 ? [] : prev));
+    setIdleResetNonce(prev => prev + 1);
+  }, []);
+
+  const isHintEligible = canShowIdleHint({
+    languageSelected,
+    gameStarted,
+    isGameOver,
+    timeLeft,
+    pausePhase,
+    isShuffling,
+    isBoardUpdating,
+    isDragging,
+  });
+
+  useEffect(() => {
+    setHintPositions(prev => (prev.length > 0 ? [] : prev));
+    if (!isHintEligible) return;
+
+    const timeoutId = window.setTimeout(() => {
+      const chain = findHintChain(board);
+      if (chain) {
+        setHintPositions(chain);
+      }
+    }, IDLE_HINT_DELAY_MS);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [isHintEligible, board, idleResetNonce]);
+
   const handleBallMouseDown = useCallback((e: React.MouseEvent | React.TouchEvent, row: number, col: number, ball: Ball) => {
     if (!e.isTrusted) return; // ANTI-BOT CHECK
-    if (isBoardUpdating || !languageSelected || !gameStarted || isGameOver || timeLeft <= 0) return;
+    clearHintAndResetIdleTimer();
+    if (pausePhase !== 'playing' || isShuffling || isBoardUpdating || !languageSelected || !gameStarted || isGameOver || timeLeft <= 0) return;
     if (ball.powerUpType === 'universalBomb') return;
 
     setIsDragging(true);
     setSelectedBalls([{ row, col, id: ball.id, color: ball.color, powerUpType: ball.powerUpType }]);
     lastHoveredCellRef.current = { row, col }; 
-  }, [isGameOver, timeLeft, gameStarted, languageSelected, isBoardUpdating]);
+  }, [clearHintAndResetIdleTimer, pausePhase, isShuffling, isGameOver, timeLeft, gameStarted, languageSelected, isBoardUpdating]);
   
   const handleBallMouseEnter = useCallback((e: React.MouseEvent, row: number, col: number, ballHovered: Ball | null) => {
     if (!e.isTrusted) return; // ANTI-BOT CHECK
-    if (isBoardUpdating || !languageSelected || !gameStarted || isGameOver || timeLeft <= 0 || !isDragging || selectedBalls.length === 0 || !ballHovered) return;
+    if (pausePhase !== 'playing' || isShuffling || isBoardUpdating || !languageSelected || !gameStarted || isGameOver || timeLeft <= 0 || !isDragging || selectedBalls.length === 0 || !ballHovered) return;
     
     const currentHoveredPos: Position = { row, col };
     const lastSelected = selectedBalls[selectedBalls.length - 1];
@@ -724,6 +1019,59 @@ const App: React.FC = () => {
       return { row, col };
     });
 
+    // Snapshot dissolving balls before the board is cleared so every ball bursts in its own color & style.
+    const hasColorBomb = activatedColorBombs.length > 0;
+    const hasUniversalBomb = activatedUniversalBombs.length > 0;
+    const burstBalls: ExplosionBurstBall[] = finalDissolvingPositions.map((pos) => {
+      const cellBall = board[pos.row][pos.col];
+      return {
+        row: pos.row,
+        col: pos.col,
+        color: cellBall?.color ?? currentChainForLogic[0].color,
+        powerUpType: cellBall?.powerUpType,
+        isChainBall: chainBallsPositions.has(`${pos.row}-${pos.col}`),
+      };
+    });
+
+    const anchorBalls =
+      hasUniversalBomb
+        ? activatedUniversalBombs
+        : hasColorBomb
+          ? activatedColorBombs
+          : currentChainForLogic;
+    const centerRow = anchorBalls.reduce((sum, b) => sum + b.row, 0) / anchorBalls.length;
+    const centerCol = anchorBalls.reduce((sum, b) => sum + b.col, 0) / anchorBalls.length;
+
+    const newBurstEvent: ExplosionBurstEvent = {
+      id: crypto.randomUUID(),
+      balls: burstBalls,
+      ballStyle,
+      chainLength: currentChainForLogic.length,
+      scoreGain: currentScoreGain,
+      hasColorBomb,
+      hasUniversalBomb,
+      centerRow,
+      centerCol,
+    };
+    setBurstEvents((prev) => [...prev, newBurstEvent]);
+    const cleanupTimer = window.setTimeout(() => {
+      setBurstEvents((prev) => prev.filter((evt) => evt.id !== newBurstEvent.id));
+      burstCleanupTimeoutsRef.current = burstCleanupTimeoutsRef.current.filter((id) => id !== cleanupTimer);
+    }, 750);
+    burstCleanupTimeoutsRef.current.push(cleanupTimer);
+
+    const shakeTier = getBoardShakeTier(currentChainForLogic.length, hasColorBomb || hasUniversalBomb);
+    if (shakeTier !== 'none') {
+      if (boardShakeTimeoutRef.current !== null) {
+        window.clearTimeout(boardShakeTimeoutRef.current);
+      }
+      setBoardShake((prev) => ({ tier: shakeTier, nonce: prev.nonce + 1 }));
+      boardShakeTimeoutRef.current = window.setTimeout(() => {
+        boardShakeTimeoutRef.current = null;
+        setBoardShake((prev) => ({ tier: 'none', nonce: prev.nonce }));
+      }, shakeTier === 'bomb' ? 480 : 380);
+    }
+
     setDissolvingBalls(finalDissolvingPositions);
 
     if (currentScoreGain > 0) {
@@ -776,7 +1124,9 @@ const App: React.FC = () => {
       for (let r = 0; r < BOARD_ROWS; r++) {
         for (let c = 0; c < BOARD_COLS; c++) {
           if (newBoard[r][c] === null) {
-            const newBall = generateRandomBall(true, localIsUBOnBoard); 
+            const newBall = dailyRngRef.current
+              ? generateSeededBall(dailyRngRef.current, true, localIsUBOnBoard)
+              : generateRandomBall(true, localIsUBOnBoard);
             newBoard[r][c] = newBall;
             if (newBall.powerUpType === 'universalBomb') localIsUBOnBoard = true; 
             newAnimatingBallsMap.set(newBall.id, { fromRow: r - BOARD_ROWS });
@@ -791,11 +1141,14 @@ const App: React.FC = () => {
 
       setTimeout(() => {
         setAnimatingBalls(new Map());
-        if (!checkPossibleMoves(newBoard)) setIsGameOver(true);
-        setIsBoardUpdating(false);
+        if (!checkPossibleMoves(newBoard)) {
+          triggerBoardShuffle(newBoard);
+        } else {
+          setIsBoardUpdating(false);
+        }
       }, FALL_ANIMATION_DURATION_MS);
     }, DISSOLVE_ANIMATION_DURATION_MS);
-  }, [board, selectedBalls, checkPossibleMoves, setIsGameOver, setScore, setTimeLeft, setBoard, isUniversalBombOnBoard, playSoundEffect]);
+  }, [board, selectedBalls, ballStyle, checkPossibleMoves, triggerBoardShuffle, setScore, setTimeLeft, setBoard, isUniversalBombOnBoard, playSoundEffect]);
 
   useEffect(() => {
     const handleMouseUpGlobal = (e: MouseEvent) => {
@@ -829,7 +1182,7 @@ const App: React.FC = () => {
       if (lastHoveredCellRef.current && lastHoveredCellRef.current.row === targetRow && lastHoveredCellRef.current.col === targetCol) return; 
       handleBallMouseEnter({isTrusted: true} as any, targetRow, targetCol, board[targetRow][targetCol]); 
     };
-    if (languageSelected && gameStarted && !isGameOver && timeLeft > 0) {
+    if (languageSelected && gameStarted && !isGameOver && timeLeft > 0 && pausePhase === 'playing' && !isShuffling) {
         document.addEventListener('mouseup', handleMouseUpGlobal);
         document.addEventListener('touchend', handleTouchEndGlobal);
         document.addEventListener('touchmove', handleTouchMoveGlobal, { passive: false }); 
@@ -841,10 +1194,39 @@ const App: React.FC = () => {
     };
   }, [
     isDragging, selectedBalls, processMatchAndRefill, isGameOver, timeLeft, gameStarted, languageSelected,
-    board, handleBallMouseEnter, isBoardUpdating, gameAreaScale, effectiveCellSize
+    board, handleBallMouseEnter, isBoardUpdating, gameAreaScale, effectiveCellSize, pausePhase, isShuffling
   ]);
 
+  const handlePauseGame = useCallback(() => {
+    if (!canTogglePause({ languageSelected, gameStarted, isGameOver, timeLeft })) return;
+    clearRestartConfirmation();
+    setIsDragging(false);
+    setSelectedBalls([]);
+    lastHoveredCellRef.current = null;
+    setResumeCountdown(RESUME_COUNTDOWN_SECONDS);
+    setPausePhase('paused');
+  }, [clearRestartConfirmation, languageSelected, gameStarted, isGameOver, timeLeft]);
+
+  const handleRequestResume = useCallback(() => {
+    if (!canTogglePause({ languageSelected, gameStarted, isGameOver, timeLeft })) return;
+    setResumeCountdown(RESUME_COUNTDOWN_SECONDS);
+    setPausePhase('resuming');
+  }, [languageSelected, gameStarted, isGameOver, timeLeft]);
+
   const handleResetGame = useCallback(() => {
+    clearRestartConfirmation();
+    if (shuffleTimeoutRef.current !== null) {
+      window.clearTimeout(shuffleTimeoutRef.current);
+      shuffleTimeoutRef.current = null;
+    }
+    dailyRngRef.current = null;
+    hasUpdatedStreakThisRoundRef.current = false;
+    setGameMode('normal');
+    setIsShuffling(false);
+    setHintPositions([]);
+    setIdleResetNonce(prev => prev + 1);
+    setPausePhase('playing');
+    setResumeCountdown(RESUME_COUNTDOWN_SECONDS);
     setIsGameOver(false);
     setGameOverAnimationPhase('initial');
     setScore(0);
@@ -855,11 +1237,21 @@ const App: React.FC = () => {
     setShowNameInput(false);
     setPlayerName("");
     setHasSubmittedScoreThisSession(false);
+    setScoresError(null);
     lastHoveredCellRef.current = null;
     setDissolvingBalls([]); 
     setAnimatingBalls(new Map());
     setActiveExplosions([]); 
     setActiveSmallExplosions([]);
+    setBurstEvents([]);
+    setBurstResetToken((prev) => prev + 1);
+    setBoardShake((prev) => ({ tier: 'none', nonce: prev.nonce }));
+    if (boardShakeTimeoutRef.current !== null) {
+      window.clearTimeout(boardShakeTimeoutRef.current);
+      boardShakeTimeoutRef.current = null;
+    }
+    burstCleanupTimeoutsRef.current.forEach((id) => window.clearTimeout(id));
+    burstCleanupTimeoutsRef.current = [];
     setIsBoardUpdating(false);
     setGameStarted(false); 
     setShowOptionsPage(false); 
@@ -868,15 +1260,15 @@ const App: React.FC = () => {
     setShowFullLeaderboardPage(false); 
     setCurrentPlayerRankDisplay(null);
     setGameBoardBackgroundUrl(null); 
+    setGameBoardTheme(null);
     setIsUniversalBombOnBoard(false);
     gameTokenRef.current = null;
     tokenRequestRef.current += 1;
     movesCountRef.current = 0;
     maxChainRef.current = 0;
-  }, [createInitialBoard]);
+  }, [clearRestartConfirmation, createInitialBoard]);
 
-  const handleStartGame = () => {
-    handleResetGame();
+  const requestNewGameToken = useCallback((mode: GameMode = 'normal') => {
     // Ask the server for a one-time game session token. The game starts
     // immediately either way; without a token the score just cannot be
     // saved at the end (no direct-insert fallback).
@@ -884,29 +1276,195 @@ const App: React.FC = () => {
     fetch('/api/high-scores', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'start' }),
+      body: JSON.stringify({ action: 'start', mode }),
     })
       .then(async (response) => {
         if (!response.ok) throw new Error(`Start failed: ${response.status}`);
         const data = await response.json();
         if (tokenRequestRef.current === tokenRequestId && typeof data?.token === 'string') {
           gameTokenRef.current = data.token;
+          if (mode === 'daily' && typeof data?.challengeDate === 'string') {
+            setDailyChallengeDate(data.challengeDate);
+          }
         }
       })
       .catch((error) => {
         console.error('Could not start a high-score session:', error);
         if (tokenRequestRef.current === tokenRequestId) gameTokenRef.current = null;
       });
-    let bg: string | null = null;
-    const defs = ['/images/backgrounds/background-1.jpg', '/images/backgrounds/background-2.jpg', '/images/backgrounds/background-3.jpg', '/images/backgrounds/background-4.jpg', '/images/backgrounds/background-5.jpg'];
-    const flags = ['/images/backgrounds/flag2-background1.jpg', '/images/backgrounds/flag2-background2.jpg', '/images/backgrounds/flag2-background3.jpg', '/images/backgrounds/flag2-background4.jpg', '/images/backgrounds/flag2-background5.jpg', '/images/backgrounds/flag2-background6.jpg'];
-    if (ballStyle === 'nintendo_png') bg = '/images/backgrounds/nintendo-background.jpg';
-    else if (ballStyle === 'polityk_png') bg = '/images/backgrounds/polityk-background.jpg';
-    else if (ballStyle === 'flag2_png') bg = flags[Math.floor(Math.random() * flags.length)];
-    else bg = defs[Math.floor(Math.random() * defs.length)];
-    setGameBoardBackgroundUrl(bg);
+  }, []);
+
+  const handleRestartGame = useCallback(() => {
+    clearRestartConfirmation();
+    if (shuffleTimeoutRef.current !== null) {
+      window.clearTimeout(shuffleTimeoutRef.current);
+      shuffleTimeoutRef.current = null;
+    }
+    hasUpdatedStreakThisRoundRef.current = false;
+    setIsShuffling(false);
+    setHintPositions([]);
+    setIdleResetNonce(prev => prev + 1);
+    setPausePhase('playing');
+    setResumeCountdown(RESUME_COUNTDOWN_SECONDS);
+    setIsGameOver(false);
+    setGameOverAnimationPhase('initial');
+    setScore(0);
+    setTimeLeft(GAME_DURATION_SECONDS);
+    if (gameMode === 'daily') {
+      const seededRng = createDailyRng(dailyChallengeDate);
+      dailyRngRef.current = seededRng;
+      setBoard(createSeededInitialBoard(seededRng));
+    } else {
+      dailyRngRef.current = null;
+      setBoard(createInitialBoard());
+    }
+    setSelectedBalls([]);
+    setIsDragging(false);
+    setShowNameInput(false);
+    setPlayerName("");
+    setHasSubmittedScoreThisSession(false);
+    setScoresError(null);
+    lastHoveredCellRef.current = null;
+    setDissolvingBalls([]);
+    setAnimatingBalls(new Map());
+    setActiveExplosions([]);
+    setActiveSmallExplosions([]);
+    setBurstEvents([]);
+    setBurstResetToken((prev) => prev + 1);
+    setBoardShake((prev) => ({ tier: 'none', nonce: prev.nonce }));
+    if (boardShakeTimeoutRef.current !== null) {
+      window.clearTimeout(boardShakeTimeoutRef.current);
+      boardShakeTimeoutRef.current = null;
+    }
+    burstCleanupTimeoutsRef.current.forEach((id) => window.clearTimeout(id));
+    burstCleanupTimeoutsRef.current = [];
+    setIsBoardUpdating(false);
+    setCurrentPlayerRankDisplay(null);
+    setIsUniversalBombOnBoard(false);
+    // Preserve current ball style, background, and music for instant restart.
+    if (!gameBoardBackgroundUrl) {
+      const resolved = resolveGameBackground(backgroundPreference, ballStyle);
+      setGameBoardBackgroundUrl(resolved.url);
+      setGameBoardTheme(resolved.theme);
+    }
+    gameTokenRef.current = null;
+    tokenRequestRef.current += 1;
+    movesCountRef.current = 0;
+    maxChainRef.current = 0;
     setGameStarted(true);
-  };
+    requestNewGameToken(gameMode);
+  }, [clearRestartConfirmation, createInitialBoard, gameMode, dailyChallengeDate, gameBoardBackgroundUrl, backgroundPreference, ballStyle, requestNewGameToken]);
+
+  const handleQuickRestartPress = useCallback(() => {
+    if (!canTogglePause({ languageSelected, gameStarted, isGameOver, timeLeft }) || pausePhase !== 'playing') return;
+    const result = restartConfirmRef.current.press(Date.now());
+    if (result === 'confirmed') {
+      handleRestartGame();
+      return;
+    }
+    if (restartConfirmTimeoutRef.current !== null) {
+      window.clearTimeout(restartConfirmTimeoutRef.current);
+    }
+    setIsRestartConfirming(true);
+    restartConfirmTimeoutRef.current = window.setTimeout(() => {
+      restartConfirmTimeoutRef.current = null;
+      restartConfirmRef.current.reset();
+      setIsRestartConfirming(false);
+    }, RESTART_CONFIRM_WINDOW_MS);
+  }, [languageSelected, gameStarted, isGameOver, timeLeft, pausePhase, handleRestartGame]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!canTogglePause({ languageSelected, gameStarted, isGameOver, timeLeft })) return;
+
+      if (isPauseShortcutKey(e.key)) {
+        if (shouldIgnorePauseKey(e.target as HTMLElement | null)) return;
+        e.preventDefault();
+        const next = getNextPausePhaseOnShortcut(pausePhase);
+        if (next === 'paused' && pausePhase === 'playing') {
+          handlePauseGame();
+        } else if (next === 'resuming' && pausePhase === 'paused') {
+          handleRequestResume();
+        }
+        return;
+      }
+
+      if (isRestartShortcutKey(e.key) && pausePhase === 'playing') {
+        if (shouldIgnoreRestartKey(e.target as HTMLElement | null)) return;
+        e.preventDefault();
+        handleQuickRestartPress();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [languageSelected, gameStarted, isGameOver, timeLeft, pausePhase, handlePauseGame, handleRequestResume, handleQuickRestartPress]);
+
+  const handleSelectBackgroundPreference = useCallback((next: BackgroundPreference) => {
+    setBackgroundPreference(next);
+    try {
+      window.localStorage.setItem(BACKGROUND_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage quota or privacy-mode errors
+    }
+  }, []);
+
+  const handleCycleGameBackground = useCallback(() => {
+    const nextId = getNextScenicBackgroundId(gameBoardBackgroundUrl, backgroundPreference);
+    const nextTheme = findBackgroundThemeById(nextId);
+    setGameBoardBackgroundUrl(nextTheme.url);
+    setGameBoardTheme(nextTheme);
+    handleSelectBackgroundPreference(nextId);
+  }, [gameBoardBackgroundUrl, backgroundPreference, handleSelectBackgroundPreference]);
+
+  const handleStartGame = useCallback(() => {
+    handleResetGame();
+    setGameMode('normal');
+    dailyRngRef.current = null;
+    requestNewGameToken('normal');
+    const resolved = resolveGameBackground(backgroundPreference, ballStyle);
+    setGameBoardBackgroundUrl(resolved.url);
+    setGameBoardTheme(resolved.theme);
+    setGameStarted(true);
+  }, [handleResetGame, requestNewGameToken, backgroundPreference, ballStyle]);
+
+  const handleStartDailyGame = useCallback(() => {
+    const todayUtc = getUtcDateString();
+    handleResetGame();
+    setGameMode('daily');
+    setDailyChallengeDate(todayUtc);
+    const seededRng = createDailyRng(todayUtc);
+    dailyRngRef.current = seededRng;
+    setBoard(createSeededInitialBoard(seededRng));
+    requestNewGameToken('daily');
+    const resolved = resolveGameBackground(backgroundPreference, ballStyle);
+    setGameBoardBackgroundUrl(resolved.url);
+    setGameBoardTheme(resolved.theme);
+    setGameStarted(true);
+  }, [handleResetGame, requestNewGameToken, backgroundPreference, ballStyle]);
+
+  useEffect(() => {
+    document.body.dataset.state = isGameOver
+      ? 'gameover'
+      : gameStarted
+        ? (pausePhase === 'playing' ? 'playing' : 'paused')
+        : 'title';
+  }, [gameStarted, isGameOver, pausePhase]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1') {
+      setLanguage('pl');
+      setLanguageSelected(true);
+      setShowUpdatePopup(false);
+      const resolved = resolveGameBackground(backgroundPreference, ballStyle);
+      setGameBoardBackgroundUrl(resolved.url);
+      setGameBoardTheme(resolved.theme);
+      setGameStarted(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleNameSubmit = async (e: React.FormEvent) => { 
     e.preventDefault();
@@ -936,232 +1494,635 @@ const App: React.FC = () => {
     if (backgroundMusicRef.current) backgroundMusicRef.current.volume = v;
   };
 
+  const activeBackdropUrl = gameStarted ? (gameBoardBackgroundUrl || activeMenuTheme.url) : activeMenuTheme.url;
+  const activeBackdropTheme = gameStarted ? (gameBoardTheme ?? findBackgroundThemeByUrl(gameBoardBackgroundUrl)) : activeMenuTheme;
+  const isCustomThemedBallStyle = ballStyle === 'nintendo_png' || ballStyle === 'polityk_png' || ballStyle === 'flag2_png';
+
+  const renderWithBackdrop = (content: React.ReactNode, variant: 'menu' | 'game' = 'menu') => (
+    <div className="relative min-h-screen w-full isolate">
+      <SceneBackdrop
+        imageUrl={activeBackdropUrl}
+        theme={activeBackdropTheme}
+        variant={variant}
+      />
+      <div className="relative z-10 min-h-screen w-full">{content}</div>
+      <BuyMeACoffeeLink
+        theme={activeBackdropTheme}
+        language={language}
+        languageSelected={languageSelected}
+      />
+    </div>
+  );
+
   if (!languageSelected) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-screen text-white p-6 bg-slate-900 relative">
+    return renderWithBackdrop(
+      <div className="flex flex-col items-center justify-center min-h-screen text-white px-4 pt-8 pb-16 sm:p-6 relative">
         {showUpdatePopup && (
-          <div className="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center z-50 p-4" aria-modal="true" role="dialog">
-            <div className="bg-slate-800 p-6 rounded-lg shadow-xl max-w-md w-full text-white border border-purple-500 overflow-y-auto max-h-[90vh]" onClick={(e) => e.stopPropagation()}>
-              <p className="text-slate-300 mb-4 text-center">Tap anywhere to close</p>
-              <div className="text-center">
-                <h2 className="text-2xl font-bold text-yellow-400 mb-0">Update v2.5</h2>
-                <p className="font-bold text-yellow-400 mb-4">18/08/2025</p>
-              </div>
-              <div className="mb-4">
-                <h3 className="text-lg font-semibold text-purple-300 mb-1">Polski:</h3>
-                <ul className="list-disc list-inside text-slate-300 space-y-1 pl-2"><li>Drobne zmiany wizualne</li><li>Nowe kulki niestandardowe</li></ul>
-              </div>
-              <div className="mb-6">
-                <h3 className="text-lg font-semibold text-purple-300 mb-1">English:</h3>
-                <ul className="list-disc list-inside text-slate-300 space-y-1 pl-2"><li>Minor visual changes</li><li>New custom balls</li></ul>
-              </div>
-              <hr className="border-slate-600 my-4" />
-              <div className="text-center">
-                <h2 className="text-2xl font-bold text-yellow-400 mb-0">Update v2.1</h2>
-                <p className="font-bold text-yellow-400 mb-4">06/06/2025</p>
-              </div>
-              <div className="mb-4">
-                <h3 className="text-lg font-semibold text-purple-300 mb-1">Polski:</h3>
-                <ul className="list-disc list-inside text-slate-300 space-y-1 pl-2"><li>2 dodatkowe utwory: Nie Pytaj i Elektro Rytm</li><li>Dodano dźwięk i animację Bomby Kolorowej</li></ul>
-              </div>
-            </div>
-          </div>
+          <UpdateModal
+            theme={activeMenuTheme}
+            onClose={() => setShowUpdatePopup(false)}
+          />
         )}
-        <h1 className="text-4xl sm:text-5xl font-bold mb-8 text-center text-yellow-400">{allTranslations.selectLanguageTitle.en} / {allTranslations.selectLanguageTitle.pl}</h1>
-        <div className="flex flex-col sm:flex-row space-y-4 sm:space-y-0 sm:space-x-6">
-          <button onClick={() => handleLanguageSelect('en')} className="px-8 py-4 bg-blue-500 hover:bg-blue-600 text-white font-semibold rounded-lg shadow-xl text-xl sm:text-2xl transition-all duration-150 hover:scale-105">{allTranslations.languageEnglish.en}</button>
-          <button onClick={() => handleLanguageSelect('pl')} className="px-8 py-4 bg-red-500 hover:bg-red-600 text-white font-semibold rounded-lg shadow-xl text-xl sm:text-2xl transition-all duration-150 hover:scale-105">{allTranslations.languagePolish.pl}</button>
+        <h1 className="text-4xl sm:text-5xl font-bold mb-8 text-center text-amber-300 drop-shadow-[0_2px_14px_rgba(0,0,0,0.85)]">{allTranslations.selectLanguageTitle.en} / {allTranslations.selectLanguageTitle.pl}</h1>
+        <div className="flex flex-col sm:flex-row gap-4 sm:gap-6">
+          <SculptedButton variant="sky" theme={activeMenuTheme} size="xl" onClick={() => handleLanguageSelect('en')}>
+            {allTranslations.languageEnglish.en}
+          </SculptedButton>
+          <SculptedButton variant="crimson" theme={activeMenuTheme} size="xl" onClick={() => handleLanguageSelect('pl')}>
+            {allTranslations.languagePolish.pl}
+          </SculptedButton>
         </div>
-        <div className="mt-10 mb-2">
-          <iframe width="240" height="135" src="https://www.youtube.com/embed/da4lbjllLO0" title="YouTube" frameBorder="0" allowFullScreen className="rounded-lg shadow-xl"></iframe>
-        </div>
-         <footer className="absolute bottom-6 text-xs text-slate-500">{t('welcome_footer_built_with')}</footer>
+        <VideoCarousel theme={activeMenuTheme} />
+        <footer className="absolute bottom-4 sm:bottom-6 text-xs text-slate-300/80 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">{t('welcome_footer_built_with')}</footer>
       </div>
     );
   }
 
-  if (showFullLeaderboardPage) {
+  const todayUtcForUi = getUtcDateString();
+  const visibleDailyStreak = getVisibleStreakCount(dailyStreak, todayUtcForUi);
+  const renderLeaderboardToggle = (theme: BackgroundTheme | null) => {
+    const chrome = getLeaderboardChromePalette(theme);
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen text-white p-6 bg-slate-900">
-        <h1 className="text-4xl sm:text-5xl font-bold mb-8 text-center text-yellow-400">{t('full_leaderboard_page_title')}</h1>
-        <div className="bg-slate-800 p-6 rounded-lg w-full max-w-md cursor-pointer border-2 animate-glowing-border" onClick={() => setShowFullLeaderboardPage(false)} role="button">
-          {highScores.slice(0, 10).map((entry, index) => (
-            <div key={index} className="text-center mb-4">
-              <p className="text-lg"><span className="text-purple-300">{index + 1}. {entry.name}: </span><span className="text-yellow-400 font-semibold">{entry.score}</span></p>
-              <p className="text-sm text-slate-500">{entry.date}</p>
-            </div>
-          ))}
-        </div>
+      <div
+        role="tablist"
+        aria-label={language === 'pl' ? 'Typ rankingu' : 'Leaderboard type'}
+        className="inline-flex items-center gap-1 p-1 rounded-xl mb-3"
+        style={{
+          background: chrome.panelBg,
+          border: `1px solid ${chrome.logo.rimColor}`,
+          boxShadow: '0 8px 20px rgba(0, 0, 0, 0.4)',
+        }}
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={leaderboardTab === 'normal'}
+          data-testid="leaderboard-tab-normal"
+          onClick={() => setLeaderboardTab('normal')}
+          className={`px-4 py-1.5 rounded-lg text-xs sm:text-sm font-bold uppercase tracking-[0.06em] transition-all cursor-pointer ${
+            leaderboardTab === 'normal' ? 'text-slate-950' : 'text-slate-200 hover:text-white'
+          }`}
+          style={
+            leaderboardTab === 'normal'
+              ? { background: 'linear-gradient(180deg, #FDE68A 0%, #F59E0B 100%)' }
+              : undefined
+          }
+        >
+          {t('leaderboard_tab_general')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={leaderboardTab === 'daily'}
+          data-testid="leaderboard-tab-daily"
+          onClick={() => setLeaderboardTab('daily')}
+          className={`px-4 py-1.5 rounded-lg text-xs sm:text-sm font-bold uppercase tracking-[0.06em] transition-all cursor-pointer ${
+            leaderboardTab === 'daily' ? 'text-slate-950' : 'text-slate-200 hover:text-white'
+          }`}
+          style={
+            leaderboardTab === 'daily'
+              ? { background: 'linear-gradient(180deg, #FDE68A 0%, #F59E0B 100%)' }
+              : undefined
+          }
+        >
+          {t('leaderboard_tab_daily')}
+        </button>
+      </div>
+    );
+  };
+
+  if (showFullLeaderboardPage) {
+    const isDailyTab = leaderboardTab === 'daily';
+    const fullTitle = isDailyTab
+      ? `${t('daily_leaderboard_title')} · ${todayUtcForUi}`
+      : t('full_leaderboard_page_title');
+    return renderWithBackdrop(
+      <div className="flex flex-col items-center justify-center min-h-screen text-white px-4 py-4 sm:py-5">
+        <h1 className="mb-2 flex justify-center w-full" aria-label={fullTitle}>
+          <TitleLogo
+            theme={activeMenuTheme}
+            variant="hero"
+            titleText={isDailyTab ? t('daily_leaderboard_title') : 'Top 10'}
+            subtitleText={isDailyTab ? todayUtcForUi : (language === 'pl' ? 'Wyników' : 'High Scores')}
+            ariaLabel={fullTitle}
+            className="max-w-[300px] sm:max-w-[390px]"
+          />
+        </h1>
+        {renderLeaderboardToggle(activeMenuTheme)}
+        <LeaderboardTable
+          entries={isDailyTab ? dailyHighScores : highScores}
+          theme={activeMenuTheme}
+          language={language}
+          variant="full"
+          title={fullTitle}
+          isLoading={isDailyTab ? isLoadingDailyScores : isLoadingScores}
+          errorMessage={(isDailyTab ? dailyScoresError : scoresError) ? t('api_error_load_scores') : null}
+          loadingText={t('api_loading_scores')}
+          emptyText={isDailyTab ? t('daily_leaderboard_empty') : t('welcome_no_high_scores')}
+        />
+        <SculptedButton
+          variant="back"
+          theme={activeMenuTheme}
+          size="md"
+          onClick={() => setShowFullLeaderboardPage(false)}
+          className="mt-4 sm:mt-5 whitespace-nowrap"
+        >
+          {t('options_back_button_text')}
+        </SculptedButton>
       </div>
     );
   }
 
   if (showOptionsPage) {
+    if (currentOptionsView === 'backgrounds') {
+      return renderWithBackdrop(
+        <BackgroundPicker
+          language={language}
+          preference={backgroundPreference}
+          activeMenuTheme={activeMenuTheme}
+          onSelect={handleSelectBackgroundPreference}
+          onBack={() => setCurrentOptionsView('main')}
+        />
+      );
+    }
+    const optionsChrome = getLeaderboardChromePalette(activeMenuTheme);
     if (currentOptionsView === 'main') {
-      return (
-        <div className="flex flex-col items-center justify-center min-h-screen text-white p-6 bg-slate-900">
-          <h1 className="text-4xl sm:text-5xl font-bold mb-12 text-center text-yellow-400">{t('options_main_title')}</h1>
-          <div className="space-y-5 w-full max-w-sm">
-            <button onClick={() => setCurrentOptionsView('music')} className="w-full px-8 py-4 bg-green-500 hover:bg-green-600 rounded-xl shadow-xl text-xl sm:text-2xl transition-all hover:scale-105">{t('options_music_button_text')}</button>
-            <button onClick={() => setCurrentOptionsView('graphics')} className="w-full px-8 py-4 bg-green-500 hover:bg-green-600 rounded-xl shadow-xl text-xl sm:text-2xl transition-all hover:scale-105">{t('options_graphics_button_text')}</button>
-            <button onClick={() => setCurrentOptionsView('graphics_custom')} className="w-full px-8 py-4 bg-green-500 hover:bg-green-600 rounded-xl shadow-xl text-xl sm:text-2xl transition-all hover:scale-105">{t('graphics_options_custom_styles_button_text')}</button>
-            <button onClick={() => setCurrentOptionsView('grid_size')} className="w-full px-8 py-4 bg-green-500 hover:bg-green-600 rounded-xl shadow-xl text-xl sm:text-2xl transition-all hover:scale-105">{t('options_grid_size_button_text')}</button>
+      return renderWithBackdrop(
+        <div className="flex flex-col items-center justify-center min-h-screen text-white p-6">
+          <h1 className="mb-6 flex justify-center w-full" aria-label={t('options_main_title')}>
+            <TitleLogo theme={activeMenuTheme} variant="section" titleText={t('options_main_title')} />
+          </h1>
+          <div className="space-y-3.5 w-full max-w-sm">
+            <SculptedButton variant="accent" theme={activeMenuTheme} size="lg" onClick={() => setCurrentOptionsView('backgrounds')} className="w-full">
+              {t('options_backgrounds_button_text')}
+            </SculptedButton>
+            <SculptedButton variant="secondary" theme={activeMenuTheme} size="lg" onClick={() => setCurrentOptionsView('music')} className="w-full">
+              {t('options_music_button_text')}
+            </SculptedButton>
+            <SculptedButton variant="secondary" theme={activeMenuTheme} size="lg" onClick={() => setCurrentOptionsView('graphics')} className="w-full">
+              {t('options_graphics_button_text')}
+            </SculptedButton>
+            <SculptedButton variant="secondary" theme={activeMenuTheme} size="lg" onClick={() => setCurrentOptionsView('graphics_custom')} className="w-full">
+              {t('graphics_options_custom_styles_button_text')}
+            </SculptedButton>
+            <SculptedButton variant="secondary" theme={activeMenuTheme} size="lg" onClick={() => setCurrentOptionsView('grid_size')} className="w-full">
+              {t('options_grid_size_button_text')}
+            </SculptedButton>
           </div>
-          <button onClick={() => { setShowOptionsPage(false); setCurrentOptionsView('main');}} className="mt-12 px-8 py-3 bg-blue-500 hover:bg-blue-600 rounded-lg shadow-xl text-xl transition-all hover:scale-105">{t('options_back_button_text')}</button>
-        </div>);
+          <SculptedButton
+            variant="back"
+            theme={activeMenuTheme}
+            size="md"
+            onClick={() => { setShowOptionsPage(false); setCurrentOptionsView('main'); }}
+            className="mt-8 whitespace-nowrap"
+          >
+            {t('options_back_button_text')}
+          </SculptedButton>
+        </div>
+      );
     } else if (currentOptionsView === 'music') {
-      return (
-        <div className="flex flex-col items-center justify-center min-h-screen text-white p-6 bg-slate-900">
-          <h1 className="text-4xl sm:text-5xl font-bold mb-8 text-center text-yellow-400">{t('music_options_page_title')}</h1>
-          <div className="bg-slate-800 p-6 rounded-lg shadow-xl max-w-md w-full">
-            <div className="space-y-3">
-              {MUSIC_TRACKS.map(track => (<button key={track.path} onClick={() => setCurrentMusicPath(track.path)} className={`w-full px-6 py-3 font-semibold rounded-lg shadow-md transition-all ${currentMusicPath === track.path ? 'bg-purple-600 text-white' : 'bg-slate-600 text-slate-200'}`}>{t(track.nameKey as any)}</button>))}
-            </div>
-            <div className="mt-8 w-full">
-              <label className="block text-lg text-slate-300 mb-2 text-center">{t('options_volume_label')}</label>
-              <input type="range" min="0" max="1" step="0.01" value={musicVolume} onChange={handleVolumeChange} className="w-full accent-purple-500" />
-            </div>
-          </div>
-          <button onClick={() => setCurrentOptionsView('main')} className="mt-8 px-8 py-3 bg-blue-500 hover:bg-blue-600 rounded-lg shadow-xl text-xl transition-all hover:scale-105">{t('options_back_to_main_options_button_text')}</button>
-        </div>);
+      return renderWithBackdrop(
+        <MusicOptions
+          language={language}
+          tracks={MUSIC_TRACKS.map(track => ({
+            path: track.path,
+            label: t(track.nameKey as any),
+          }))}
+          currentMusicPath={currentMusicPath}
+          musicVolume={musicVolume}
+          activeMenuTheme={activeMenuTheme}
+          pageTitle={t('music_options_page_title')}
+          volumeLabel={t('options_volume_label')}
+          volumeAriaLabel={t('options_volume_aria_label')}
+          backLabel={t('options_back_to_main_options_button_text')}
+          onSelectTrack={setCurrentMusicPath}
+          onVolumeChange={handleVolumeChange}
+          onBack={() => setCurrentOptionsView('main')}
+        />
+      );
     } else if (currentOptionsView === 'graphics' || currentOptionsView === 'graphics_custom') {
-      const styles: BallStyle[] = currentOptionsView === 'graphics' ? ['default', 'heart', 'gemstone', 'square', 'custom_png'] : ['nintendo_png', 'polityk_png', 'flag_png', 'flag2_png'];
-      return (
-        <div className="flex flex-col items-center justify-center min-h-screen text-white p-6 bg-slate-900">
-          <h1 className="text-4xl sm:text-5xl font-bold mb-8 text-center text-yellow-400">{t(currentOptionsView === 'graphics' ? 'graphics_options_page_title' : 'custom_styles_page_title')}</h1>
-          <div className="bg-slate-800 p-6 rounded-lg shadow-xl max-w-md w-full space-y-4">
-            {styles.map(style => (
-              <div key={style} onClick={() => setBallStyle(style)} className={`p-4 rounded-lg cursor-pointer transition-all ${ballStyle === style ? 'bg-slate-700 ring-2 ring-purple-500' : 'bg-slate-600'}`}>
-                <div className="flex flex-wrap justify-center gap-2">
-                  {BALL_COLORS.map(c => <BallCell key={c} ball={{id:c, color:c}} rowIndex={0} isSelected={false} isDissolving={false} isFalling={false} onMouseDown={()=>{}} onMouseEnter={()=>{}} ballStyle={style} isPreview={true} />)}
-                </div>
-              </div>
-            ))}
-          </div>
-          <button onClick={() => setCurrentOptionsView('main')} className="mt-8 px-8 py-3 bg-blue-500 hover:bg-blue-600 rounded-lg shadow-xl text-xl transition-all hover:scale-105">{t('options_back_to_main_options_button_text')}</button>
-        </div>);
+      const styles: BallStyle[] =
+        currentOptionsView === 'graphics'
+          ? ['default', 'heart', 'gemstone', 'square', 'custom_png']
+          : ['nintendo_png', 'polityk_png', 'flag_png', 'flag2_png'];
+      return renderWithBackdrop(
+        <BallStyleOptions
+          language={language}
+          mode={currentOptionsView === 'graphics' ? 'standard' : 'custom'}
+          items={styles.map(style => ({
+            style,
+            label: t(`graphics_options_style_${style}` as any),
+          }))}
+          selectedStyle={ballStyle}
+          activeMenuTheme={activeMenuTheme}
+          pageTitle={t(currentOptionsView === 'graphics' ? 'graphics_options_page_title' : 'custom_styles_page_title')}
+          backLabel={t('options_back_to_main_options_button_text')}
+          onSelectStyle={setBallStyle}
+          onBack={() => setCurrentOptionsView('main')}
+        />
+      );
     } else if (currentOptionsView === 'grid_size') {
-      const sizes: GridSizeOption[] = ['smartphone', 'medium', 'large', 'xlarge'];
-      return (
-        <div className="flex flex-col items-center justify-center min-h-screen text-white p-6 bg-slate-900">
-          <h1 className="text-4xl sm:text-5xl font-bold mb-8 text-center text-yellow-400">{t('grid_size_options_page_title')}</h1>
-          <div className="bg-slate-800 p-6 rounded-lg shadow-xl max-lg w-full space-y-4">
-            {sizes.map(size => (<button key={size} onClick={() => setCurrentGridSizeOption(size)} className={`w-full p-4 text-left font-semibold rounded-lg shadow-md transition-all ${currentGridSizeOption === size ? 'bg-purple-600' : 'bg-slate-600'}`}><span className="block text-lg">{t(`grid_size_option_${size}_label` as any)}</span><span className="block text-xs text-slate-300 font-normal">{t(`grid_size_option_${size}_desc` as any)}</span></button>))}
-          </div>
-          <button onClick={() => setCurrentOptionsView('main')} className="mt-8 px-8 py-3 bg-blue-500 hover:bg-blue-600 rounded-lg shadow-xl text-xl transition-all hover:scale-105">{t('options_back_to_main_options_button_text')}</button>
-        </div>);
+      const sizeItems: { size: GridSizeOption; cellPx: number }[] = [
+        { size: 'smartphone', cellPx: 60 },
+        { size: 'medium', cellPx: 75 },
+        { size: 'large', cellPx: 90 },
+        { size: 'xlarge', cellPx: 105 },
+      ];
+      return renderWithBackdrop(
+        <GridSizeOptions
+          language={language}
+          items={sizeItems.map(({ size, cellPx }) => ({
+            size,
+            cellPx,
+            label: t(`grid_size_option_${size}_label` as any),
+            description: t(`grid_size_option_${size}_desc` as any),
+          }))}
+          selectedSize={currentGridSizeOption}
+          activeMenuTheme={activeMenuTheme}
+          pageTitle={t('grid_size_options_page_title')}
+          backLabel={t('options_back_to_main_options_button_text')}
+          onSelectSize={(size) => {
+            hasUserSelectedGridSizeRef.current = true;
+            setCurrentGridSizeOption(size);
+          }}
+          onBack={() => setCurrentOptionsView('main')}
+        />
+      );
     }
   }
 
   if (showInstructionsPage) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-screen text-white p-6 bg-slate-900">
-        <h1 className="text-4xl sm:text-5xl font-bold mb-8 text-center text-yellow-400">{t('instructions_page_title')}</h1>
-        <div className="bg-slate-800 p-6 rounded-lg shadow-xl max-w-2xl w-full space-y-4 text-slate-300 overflow-y-auto max-h-[70vh]">
-          <p className="text-lg">{t('welcome_instructions_p1')}</p>
-          <p className="text-lg">{t('welcome_instructions_p2')}</p>
-          <hr className="border-slate-700" />
-          <p className="text-md">{t('welcome_time_bonus_info')}</p>
-          <hr className="border-slate-700" />
-          <p className="text-md">{t('welcome_scoring_info')}</p>
-          <p className="text-md">{t('welcome_scoring_example')}</p>
-          <hr className="border-slate-700" />
-          <div><h3 className="text-xl font-semibold text-purple-300 mb-1">{t('welcome_powerup_color_bomb_title')}</h3><p className="text-md">{t('welcome_powerup_color_bomb_desc')}</p></div>
-          <hr className="border-slate-700" />
-          <div><h3 className="text-xl font-semibold text-purple-300 mb-1">{t('welcome_powerup_universal_bomb_title')}</h3><p className="text-md"><img src="/images/bomb.png" alt="bomb" className="inline-block w-6 h-6 mr-2" />{t('welcome_powerup_universal_bomb_desc')}</p></div>
-        </div>
-        <button onClick={() => setShowInstructionsPage(false)} className="mt-8 px-8 py-3 bg-blue-500 hover:bg-blue-600 rounded-lg shadow-xl text-xl transition-all hover:scale-105">{t('instructions_back_button_text')}</button>
-      </div>
+    return renderWithBackdrop(
+      <InstructionsPanel
+        language={language}
+        activeMenuTheme={activeMenuTheme}
+        pageTitle={t('instructions_page_title')}
+        p1={t('welcome_instructions_p1')}
+        p2={t('welcome_instructions_p2')}
+        timeBonusInfo={t('welcome_time_bonus_info')}
+        scoringInfo={t('welcome_scoring_info')}
+        scoringExample={t('welcome_scoring_example')}
+        colorBombTitle={t('welcome_powerup_color_bomb_title')}
+        colorBombDesc={t('welcome_powerup_color_bomb_desc')}
+        universalBombTitle={t('welcome_powerup_universal_bomb_title')}
+        universalBombDesc={t('welcome_powerup_universal_bomb_desc')}
+        backLabel={t('instructions_back_button_text')}
+        onBack={() => setShowInstructionsPage(false)}
+      />
     );
   }
 
   if (isGameOver) {
-    return (
-      <div className="fixed inset-0 bg-slate-900 flex flex-col items-center justify-center z-50 bg-opacity-80 backdrop-blur-sm">
-        {gameOverAnimationPhase === 'initial' && (<div className="text-center animate-fadeInScaleUp"><h1 className="text-5xl sm:text-7xl font-bold text-red-500 px-4">{t(timeLeft <= 0 ? 'gameover_times_up_message' : 'gameover_no_moves_message')}</h1></div>)}
-        {gameOverAnimationPhase === 'score_tally' && (<div className="text-center animate-fadeIn"><p className="text-3xl sm:text-4xl mb-4 text-slate-300">{t('gameover_your_score_label')}</p><AnimatedScore finalScore={score} /></div>)}
+    const gameOverChrome = getLeaderboardChromePalette(activeBackdropTheme);
+    const usesSpecialFont = ballStyle === 'nintendo_png' || ballStyle === 'polityk_png';
+    return renderWithBackdrop(
+      <div
+        className="fixed inset-0 bg-slate-950/65 flex flex-col items-center justify-center z-50"
+        style={!usesSpecialFont ? { fontFamily: "'Outfit', sans-serif" } : undefined}
+      >
+        {gameOverAnimationPhase === 'initial' && (<div className="text-center animate-fadeInScaleUp"><h1 className="text-5xl sm:text-7xl font-bold text-rose-400 px-4 drop-shadow-[0_4px_20px_rgba(0,0,0,0.85)]">{t(timeLeft <= 0 ? 'gameover_times_up_message' : 'gameover_no_moves_message')}</h1></div>)}
+        {gameOverAnimationPhase === 'score_tally' && (<div className="text-center animate-fadeIn"><p className="text-3xl sm:text-4xl mb-4 text-slate-200">{t('gameover_your_score_label')}</p><AnimatedScore finalScore={score} /></div>)}
         {gameOverAnimationPhase === 'final_screen' && (
-           <div className="animate-fadeIn w-full max-w-md p-4 flex flex-col items-center">
-            { showNameInput ? (
-              <div className="w-full">
-                <h2 className="text-3xl sm:text-4xl font-bold text-yellow-400 mb-3 text-center">{t('highscore_new_title')}</h2>
-                <p className="text-2xl sm:text-3xl mb-6 text-center">{t('gameover_your_score_label')}: <span className="font-semibold">{score.toLocaleString()}</span></p>
-                <form onSubmit={handleNameSubmit} className="w-full max-w-xs flex flex-col items-center mx-auto">
-                  <input type="text" value={playerName} onChange={(e) => setPlayerName(e.target.value.slice(0,15))} className="w-full px-4 py-2 mb-4 border rounded-md bg-slate-700 text-white focus:ring-2 focus:ring-purple-500 outline-none" maxLength={15} required />
-                  <button type="submit" disabled={isLoadingScores} className="px-8 py-3 bg-purple-600 hover:bg-purple-700 text-white font-semibold rounded-lg shadow-xl text-xl disabled:opacity-50">{isLoadingScores ? t('api_loading_scores') : t('highscore_submit_button_text')}</button>
-                  {scoresError && <p className="mt-3 text-sm text-red-400 text-center">{t('api_error_submit_score')}</p>}
-                </form>
-              </div>
-            ) : (
-              <div className="text-center">
-                 <h1 className="text-5xl sm:text-6xl font-bold text-red-500 mb-4">{t('gameover_title')}</h1>
-                 <p className="text-2xl sm:text-3xl mb-8">{t('gameover_your_score_label')}: <span className="text-yellow-400 font-semibold">{score.toLocaleString()}</span></p>
-                 <button onClick={handleResetGame} className="px-8 py-4 bg-green-500 hover:bg-green-600 text-white font-bold rounded-lg shadow-xl text-xl sm:text-2xl transition-all hover:scale-105">{t('gameover_back_to_welcome_button_text')}</button>
-              </div>
-            )}
-           </div>
+          <div className="relative w-full max-w-md mx-4 animate-fadeIn">
+            <div className="relative z-20 -mb-2 px-8">
+              <CrestRail
+                uid="gameover-rail"
+                position="top"
+                accentStart={gameOverChrome.logo.accentStart}
+                accentMid={gameOverChrome.logo.accentMid}
+                accentEnd={gameOverChrome.logo.accentEnd}
+                strokeDark={gameOverChrome.logo.strokeDark}
+              />
+            </div>
+            <div
+              className="relative z-10 w-full p-6 rounded-[22px] backdrop-blur-md flex flex-col items-center"
+              style={{
+                background: gameOverChrome.panelBg,
+                border: `1px solid ${gameOverChrome.logo.rimColor}`,
+                boxShadow: gameOverChrome.panelShadow,
+              }}
+            >
+              { showNameInput ? (
+                <div className="w-full">
+                  {gameMode === 'daily' && (
+                    <p className="text-xs font-bold uppercase tracking-[0.12em] text-amber-300/90 text-center mb-1.5">
+                      {t('daily_challenge_hud_label')} · {dailyChallengeDate}
+                    </p>
+                  )}
+                  <h2 className="text-3xl sm:text-4xl font-bold text-amber-300 mb-3 text-center">{t('highscore_new_title')}</h2>
+                  <p className="text-2xl sm:text-3xl mb-6 text-center tabular-nums">{t('gameover_your_score_label')}: <span className="font-semibold text-amber-300">{formatLeaderboardScore(score, language)}</span></p>
+                  <form onSubmit={handleNameSubmit} className="w-full max-w-xs flex flex-col items-center mx-auto">
+                    <input type="text" value={playerName} onChange={(e) => setPlayerName(e.target.value.slice(0,15))} className="w-full px-4 py-2 mb-4 border border-white/20 rounded-xl bg-slate-900/90 text-white focus:ring-2 focus:ring-amber-300 outline-none" maxLength={15} required aria-label={t('highscore_player_name_input_aria')} />
+                    <SculptedButton type="submit" variant="accent" theme={activeBackdropTheme} size="lg" disabled={isLoadingScores}>
+                      {isLoadingScores ? t('api_loading_scores') : t('highscore_submit_button_text')}
+                    </SculptedButton>
+                    {scoresError && <p className="mt-3 text-sm text-rose-400 text-center">{t('api_error_submit_score')}</p>}
+                  </form>
+                </div>
+              ) : (
+                <div className="text-center w-full">
+                  {gameMode === 'daily' && (
+                    <p className="text-xs font-bold uppercase tracking-[0.12em] text-amber-300/90 mb-1">
+                      {t('daily_challenge_hud_label')} · {dailyChallengeDate}
+                    </p>
+                  )}
+                  <h1 className="text-4xl sm:text-5xl font-bold text-rose-400 mb-2">{t('gameover_title')}</h1>
+                  <p className="text-xl sm:text-2xl mb-4 tabular-nums">{t('gameover_your_score_label')}: <span className="text-amber-300 font-semibold">{formatLeaderboardScore(score, language)}</span></p>
+                  {gameMode === 'daily' && (
+                    <div className="w-full mb-5 text-left">
+                      <LeaderboardTable
+                        entries={dailyHighScores}
+                        theme={activeBackdropTheme}
+                        language={language}
+                        variant="compact"
+                        title={`${t('daily_leaderboard_title')} · ${dailyChallengeDate}`}
+                        isLoading={isLoadingDailyScores}
+                        errorMessage={dailyScoresError ? t('api_error_load_scores') : null}
+                        loadingText={t('api_loading_scores')}
+                        emptyText={t('daily_leaderboard_empty')}
+                      />
+                    </div>
+                  )}
+                  <div className="flex flex-col sm:flex-row gap-3 justify-center">
+                    {gameMode === 'daily' && (
+                      <SculptedButton variant="accent" theme={activeBackdropTheme} size="md" onClick={handleRestartGame}>
+                        {t('daily_retry_button_text')}
+                      </SculptedButton>
+                    )}
+                    <SculptedButton variant="primary" theme={activeBackdropTheme} size={gameMode === 'daily' ? 'md' : 'xl'} onClick={handleResetGame}>
+                      {t('gameover_back_to_welcome_button_text')}
+                    </SculptedButton>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="relative z-20 -mt-2 px-10">
+              <CrestRail
+                uid="gameover-rail"
+                position="bottom"
+                accentStart={gameOverChrome.logo.accentStart}
+                accentMid={gameOverChrome.logo.accentMid}
+                accentEnd={gameOverChrome.logo.accentEnd}
+                strokeDark={gameOverChrome.logo.strokeDark}
+              />
+            </div>
+          </div>
         )}
-      </div>
+      </div>,
+      'game'
     );
   }
 
   if (!gameStarted) { 
-    return (
-      <div className="flex flex-col items-center justify-center min-h-screen text-white p-6 bg-slate-900">
-        <h1 className="text-5xl sm:text-7xl font-extrabold mb-6 text-center bg-clip-text text-transparent bg-gradient-to-r from-purple-500 via-pink-500 to-red-600 animate-hue-rotate">{t('welcome_title')}</h1>
-        <p className="text-lg sm:text-xl text-slate-300 mb-6 text-center max-w-md">{t('welcome_subtitle')}</p>
-        <div className="mb-8 p-4 bg-slate-800 rounded-lg w-full max-w-md border-2 animate-glowing-border">
-          <h2 className="text-2xl font-semibold text-yellow-400 mb-4 text-center">{t('welcome_top_scores_title')}</h2>
-          {highScores.slice(0, TOP_SCORES_TO_DISPLAY).map((entry, index) => (
-            <div key={index} className="text-center mb-2">
-              <p className="text-base"><span className="text-purple-300">{index + 1}. {entry.name}: </span><span className="text-yellow-400 font-semibold">{entry.score}</span></p>
-            </div>
-          ))}
-        </div>
-        <div className="flex flex-col space-y-4 w-full max-w-xs sm:max-w-sm">
-            <button onClick={handleStartGame} className="w-full px-10 py-5 bg-green-500 hover:bg-green-600 text-white font-bold rounded-xl shadow-xl text-2xl sm:text-3xl transition-all hover:scale-105">{t('welcome_start_button_text')}</button>
-            <button onClick={() => setShowInstructionsPage(true)} className="w-full px-8 py-4 bg-sky-500 hover:bg-sky-600 rounded-xl shadow-xl text-xl sm:text-2xl transition-all hover:scale-105">{t('welcome_instructions_button_text')}</button>
-            <button onClick={() => setShowFullLeaderboardPage(true)} className="w-full px-8 py-4 bg-teal-500 hover:bg-teal-600 rounded-xl shadow-xl text-xl sm:text-2xl transition-all hover:scale-105">{t('welcome_full_leaderboard_button_text')}</button>
-            <button onClick={() => { setShowOptionsPage(true); setCurrentOptionsView('main'); }} className="w-full px-8 py-4 bg-indigo-500 hover:bg-indigo-600 rounded-xl shadow-xl text-xl sm:text-2xl transition-all hover:scale-105">{t('welcome_options_button_text')}</button>
+    const isDailyTab = leaderboardTab === 'daily';
+    const compactEntries = (isDailyTab ? dailyHighScores : highScores).slice(0, TOP_SCORES_TO_DISPLAY);
+    const compactTitle = isDailyTab
+      ? `${t('daily_leaderboard_title')} · ${todayUtcForUi}`
+      : t('welcome_top_scores_title');
+
+    return renderWithBackdrop(
+      <div className="flex flex-col items-center justify-center min-h-screen text-white p-6">
+        <h1 className="mb-3 flex justify-center w-full" aria-label={t('welcome_title')}>
+          <TitleLogo theme={activeMenuTheme} variant="hero" />
+        </h1>
+        <p className="text-lg sm:text-xl text-slate-200 mb-4 text-center max-w-md drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">{t('welcome_subtitle')}</p>
+        {renderLeaderboardToggle(activeMenuTheme)}
+        <LeaderboardTable
+          entries={compactEntries}
+          theme={activeMenuTheme}
+          language={language}
+          variant="compact"
+          title={compactTitle}
+          isLoading={isDailyTab ? isLoadingDailyScores : isLoadingScores}
+          errorMessage={(isDailyTab ? dailyScoresError : scoresError) ? t('api_error_load_scores') : null}
+          loadingText={t('api_loading_scores')}
+          emptyText={isDailyTab ? t('daily_leaderboard_empty') : t('welcome_no_high_scores')}
+          className="mb-7"
+        />
+        <div className="flex flex-col space-y-3.5 w-full max-w-xs sm:max-w-sm">
+          <SculptedButton data-start="true" variant="primary" theme={activeMenuTheme} size="xl" onClick={handleStartGame} className="w-full">
+            {t('welcome_start_button_text')}
+          </SculptedButton>
+          <SculptedButton
+            data-testid="daily-challenge-button"
+            variant="accent"
+            theme={activeMenuTheme}
+            size="lg"
+            onClick={handleStartDailyGame}
+            aria-label={t('daily_challenge_button_aria')}
+            className="w-full"
+          >
+            <span>{t('daily_challenge_button_text')}</span>
+            {visibleDailyStreak > 0 && (
+              <span
+                data-testid="daily-streak-badge"
+                aria-label={t('daily_streak_aria', { count: visibleDailyStreak })}
+                className="ml-2 inline-flex items-center gap-1 rounded-full bg-black/30 px-2.5 py-0.5 text-sm font-extrabold text-amber-100 border border-amber-200/40 tabular-nums"
+              >
+                <span aria-hidden="true">🔥</span>
+                <span>{visibleDailyStreak}</span>
+              </span>
+            )}
+          </SculptedButton>
+          <SculptedButton variant="secondary" theme={activeMenuTheme} size="lg" onClick={() => setShowInstructionsPage(true)} className="w-full">
+            {t('welcome_instructions_button_text')}
+          </SculptedButton>
+          <SculptedButton variant="secondary" theme={activeMenuTheme} size="lg" onClick={() => setShowFullLeaderboardPage(true)} className="w-full">
+            {t('welcome_full_leaderboard_button_text')}
+          </SculptedButton>
+          <SculptedButton variant="secondary" theme={activeMenuTheme} size="lg" onClick={() => { setShowOptionsPage(true); setCurrentOptionsView('main'); }} className="w-full">
+            {t('welcome_options_button_text')}
+          </SculptedButton>
         </div>
       </div>
     );
   }
 
-  return (
-    <div className="flex flex-col items-center justify-center min-h-screen text-white p-4 relative overflow-hidden">
-      <header className="mb-6 text-center"><h1 className="text-4xl sm:text-5xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-purple-400 via-pink-500 to-red-500">{t('game_header_title')}</h1></header>
+  const usesSpecialFont = ballStyle === 'nintendo_png' || ballStyle === 'polityk_png';
+  const gameChrome = getLeaderboardChromePalette(activeBackdropTheme);
+  const scaledBoardWidthPx = Math.round(effectiveGameAreaTargetWidth * gameAreaScale);
+  const footerInstructionText = t('game_footer_instruction');
+
+  return renderWithBackdrop(
+    <div
+      className="flex flex-col items-center justify-center min-h-screen text-white px-2 py-2 sm:px-3 sm:py-3 relative overflow-hidden"
+      style={!usesSpecialFont ? { fontFamily: "'Outfit', sans-serif" } : undefined}
+    >
+      <header className="mb-1.5 text-center flex justify-center">
+        <h1 className="flex justify-center" aria-label={t('game_header_title')}>
+          <TitleLogo theme={activeBackdropTheme} variant="compact" />
+        </h1>
+      </header>
       <div className="flex flex-col items-center">
-        <div className="mb-2 flex items-center justify-around" style={{ width: `${(effectiveCellSize * BOARD_COLS + 16) * gameAreaScale}px` }}>
-          <div className="text-xl sm:text-2xl font-semibold bg-slate-700 px-3 py-1 rounded-lg"><span>{t('game_score_display_label')}:</span><span className="text-yellow-400 ml-1">{score}</span></div>
-          <div className="text-xl sm:text-2xl font-semibold bg-slate-700 px-3 py-1 rounded-lg"><span>{t('game_time_display_label')}:</span><span className={`ml-1 ${timeLeft <= 10 ? "text-red-500 animate-pulse" : "text-green-400"}`}>{formatTime(timeLeft)}</span></div>
-        </div>
-        <div className="h-7 mb-1 flex items-center justify-center" role="status">
-          {currentPlayerRankDisplay && (<span className="text-center text-sm sm:text-base text-purple-300 font-semibold">{currentPlayerRankDisplay}</span>)}
-        </div>
-        <div style={{ transform: `scale(${gameAreaScale})`, transformOrigin: 'top center' }}>
-          <GameBoard 
-            gridRef={gridElementRef} 
-            board={board} 
-            selectedBalls={selectedBalls} 
-            dissolvingBalls={dissolvingBalls} 
-            animatingBalls={animatingBalls} 
-            activeExplosions={activeExplosions} 
-            activeSmallExplosions={activeSmallExplosions}
-            onBallMouseDown={handleBallMouseDown} 
-            onBallMouseEnter={handleBallMouseEnter} 
-            backgroundImageUrl={gameBoardBackgroundUrl} 
-            ballStyle={ballStyle} 
-            effectiveCellSize={effectiveCellSize} 
-            effectiveLineStrokeWidth={effectiveLineStrokeWidth} 
-            effectiveHeartTextSizeClass={effectiveHeartTextSizeClass} 
-            effectivePowerUpRingStyles={effectivePowerUpRingStyles} 
-          />
+        <GameHud
+          theme={activeBackdropTheme}
+          language={language}
+          scoreLabel={t('game_score_display_label')}
+          score={score}
+          timeLabel={t('game_time_display_label')}
+          formattedTime={formatTime(timeLeft)}
+          isTimeLow={timeLeft <= 10}
+          rankDisplay={currentPlayerRankDisplay}
+          widthPx={scaledBoardWidthPx}
+          onPause={handlePauseGame}
+          pauseLabel={t('game_pause_button_text')}
+          pauseAriaLabel={t('game_pause_button_aria')}
+          isPaused={pausePhase !== 'playing'}
+          modeBadge={gameMode === 'daily' ? `${t('daily_challenge_hud_label')} · ${dailyChallengeDate}` : null}
+        />
+        <div
+          className="relative"
+          data-testid="game-board-wrapper"
+          data-grid-size={currentGridSizeOption}
+          data-cell-size={effectiveCellSize}
+          data-shuffling={isShuffling ? 'true' : 'false'}
+          style={{
+            width: `${scaledBoardWidthPx}px`,
+            height: `${effectiveGameAreaTargetHeight * gameAreaScale}px`,
+          }}
+        >
+          <div
+            aria-hidden={isBoardCovered(pausePhase)}
+            className={isShuffling && !isBoardCovered(pausePhase) ? 'transition-opacity duration-200 opacity-75 animate-pulse' : 'transition-opacity duration-200 opacity-100'}
+            style={{
+              width: 'max-content',
+              transform: `scale(${gameAreaScale})`,
+              transformOrigin: 'top left',
+              visibility: isBoardCovered(pausePhase) ? 'hidden' : 'visible',
+              pointerEvents: isBoardCovered(pausePhase) || isShuffling ? 'none' : 'auto',
+            }}
+          >
+            <GameBoard 
+              gridRef={gridElementRef} 
+              board={board} 
+              selectedBalls={selectedBalls} 
+              hintPositions={hintPositions}
+              dissolvingBalls={dissolvingBalls} 
+              animatingBalls={animatingBalls} 
+              activeExplosions={activeExplosions} 
+              activeSmallExplosions={activeSmallExplosions}
+              burstEvents={burstEvents}
+              burstResetToken={burstResetToken}
+              boardShake={boardShake}
+              onBallMouseDown={handleBallMouseDown} 
+              onBallMouseEnter={handleBallMouseEnter} 
+              onBoardInteract={clearHintAndResetIdleTimer}
+              backgroundImageUrl={gameBoardBackgroundUrl} 
+              backgroundTheme={gameBoardTheme}
+              ballStyle={ballStyle} 
+              effectiveCellSize={effectiveCellSize} 
+              effectiveLineStrokeWidth={effectiveLineStrokeWidth} 
+              effectiveHeartTextSizeClass={effectiveHeartTextSizeClass} 
+              effectivePowerUpRingStyles={effectivePowerUpRingStyles} 
+            />
+          </div>
+          {isShuffling && pausePhase === 'playing' && (
+            <div
+              data-testid="shuffle-notice"
+              role="status"
+              aria-live="polite"
+              className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-4"
+            >
+              <div
+                className="flex flex-col items-center gap-2 rounded-2xl px-5 py-4 text-center backdrop-blur-md max-w-[90%] animate-fadeInScaleUp"
+                style={{
+                  background: gameChrome.panelBg,
+                  border: `1px solid ${gameChrome.logo.rimColor}`,
+                  boxShadow: gameChrome.panelShadow,
+                  animationDuration: '250ms',
+                }}
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  className="w-7 h-7 animate-spin"
+                  style={{ color: gameChrome.scoreText.gold, animationDuration: '900ms' }}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M21 12a9 9 0 0 1-15.5 6.36" />
+                  <path d="M3 12a9 9 0 0 1 15.5-6.36" />
+                  <polyline points="18 2 18.8 6 14.8 6.4" />
+                  <polyline points="6 22 5.2 18 9.2 17.6" />
+                </svg>
+                <p
+                  className="text-sm sm:text-base font-bold tracking-[0.02em] drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)]"
+                  style={{ color: gameChrome.logo.textTop }}
+                >
+                  {t('shuffle_no_moves_message')}
+                </p>
+              </div>
+            </div>
+          )}
+          {pausePhase !== 'playing' && (
+            <PauseOverlay
+              phase={pausePhase}
+              countdown={resumeCountdown}
+              theme={activeBackdropTheme}
+              titleText={t('pause_title')}
+              resumingLabel={t('pause_resuming_label')}
+              resumeLabel={t('pause_resume_button_text')}
+              restartLabel={t('pause_restart_button_text')}
+              menuLabel={t('pause_menu_button_text')}
+              shortcutHint={t('pause_hint_shortcut')}
+              onResume={handleRequestResume}
+              onRestart={handleRestartGame}
+              onMenu={handleResetGame}
+            />
+          )}
         </div>
       </div>
-      <button onClick={handleResetGame} className="mt-6 px-6 py-3 bg-pink-600 hover:bg-pink-700 rounded-lg shadow-md transition-colors text-base">{t('game_reset_button_text')}</button>
-      <footer className="mt-4 text-xs sm:text-sm text-slate-400 text-center">{t('game_footer_instruction')}</footer>
-    </div>
+      <div className="mt-3.5 flex flex-wrap items-center justify-center gap-3">
+        {!isCustomThemedBallStyle && (
+          <SculptedButton
+            variant="secondary"
+            theme={activeBackdropTheme}
+            size="sm"
+            ornate
+            onClick={handleCycleGameBackground}
+            title={activeBackdropTheme ? (language === 'pl' ? activeBackdropTheme.labelPl : activeBackdropTheme.labelEn) : undefined}
+            aria-label={activeBackdropTheme ? `${t('game_next_background_label')} (${language === 'pl' ? activeBackdropTheme.labelPl : activeBackdropTheme.labelEn})` : t('game_next_background_label')}
+            className="px-7 whitespace-nowrap"
+          >
+            {t('game_next_background_label')}
+          </SculptedButton>
+        )}
+        <SculptedButton
+          variant={isRestartConfirming ? 'danger' : 'secondary'}
+          theme={activeBackdropTheme}
+          size="sm"
+          ornate
+          data-testid="game-restart-button"
+          onClick={handleQuickRestartPress}
+          aria-label={isRestartConfirming ? t('game_restart_confirm_aria') : t('game_restart_button_aria')}
+          title={isRestartConfirming ? t('game_restart_confirm_aria') : t('game_restart_button_aria')}
+          className="px-7 min-w-[136px] whitespace-nowrap"
+        >
+          {isRestartConfirming ? t('game_restart_confirm_text') : t('game_restart_button_text')}
+        </SculptedButton>
+        <SculptedButton
+          variant="back"
+          theme={activeBackdropTheme}
+          size="sm"
+          ornate
+          onClick={handleResetGame}
+          className="px-7 whitespace-nowrap"
+        >
+          {t('game_reset_button_text')}
+        </SculptedButton>
+      </div>
+      {footerInstructionText && (
+        <footer className="mt-2 inline-flex items-center justify-center gap-2 text-xs sm:text-sm text-center tracking-[0.01em] drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]" style={{ color: gameChrome.nameText, opacity: 0.78 }}>
+          <span aria-hidden="true" className="w-1 h-1 rotate-45 hidden sm:inline-block" style={{ backgroundColor: gameChrome.logo.accentStart }} />
+          <span>{footerInstructionText}</span>
+          <span aria-hidden="true" className="w-1 h-1 rotate-45 hidden sm:inline-block" style={{ backgroundColor: gameChrome.logo.accentEnd }} />
+        </footer>
+      )}
+    </div>,
+    'game'
   );
 };
 

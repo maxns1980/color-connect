@@ -1,20 +1,30 @@
-
-import React from 'react';
+import React, { useId } from 'react';
 import { BoardState, SelectedBallEntity, Ball, Position, BallStyle, ExplosionEffect } from '../types';
 import BallCell from './BallCell';
+import CrestRail from './CrestRail';
+import ExplosionCanvas from './ExplosionCanvas';
 import { BOARD_ROWS, BOARD_COLS, TAILWIND_STROKE_COLORS, MIN_MATCH_LENGTH, EXPLOSION_ANIMATION_DURATION_MS, SMALL_EXPLOSION_ANIMATION_DURATION_MS } from '../constants';
+import { BackgroundTheme, getBackgroundFrameStyle } from '../lib/backgrounds';
+import { getLeaderboardChromePalette } from '../lib/leaderboard';
+import { ExplosionBurstEvent } from '../lib/explosions';
 
 interface GameBoardProps {
   board: BoardState;
   selectedBalls: SelectedBallEntity[];
+  hintPositions?: Position[];
   dissolvingBalls: Position[];
   animatingBalls: Map<string, { fromRow: number }>;
   activeExplosions: ExplosionEffect[];
   activeSmallExplosions: ExplosionEffect[];
+  burstEvents?: ExplosionBurstEvent[];
+  burstResetToken?: number;
+  boardShake?: { tier: 'none' | 'large' | 'bomb'; nonce: number };
   onBallMouseDown: (e: React.MouseEvent | React.TouchEvent, row: number, col: number, ball: Ball) => void;
   onBallMouseEnter: (e: React.MouseEvent, row: number, col: number, ball: Ball | null) => void;
+  onBoardInteract?: () => void;
   gridRef: React.Ref<HTMLDivElement>;
   backgroundImageUrl: string | null;
+  backgroundTheme?: BackgroundTheme | null;
   ballStyle: BallStyle;
   effectiveCellSize: number;
   effectiveLineStrokeWidth: string;
@@ -25,22 +35,32 @@ interface GameBoardProps {
 const GameBoard: React.FC<GameBoardProps> = ({
   board,
   selectedBalls,
+  hintPositions = [],
   dissolvingBalls,
   animatingBalls,
   activeExplosions,
   activeSmallExplosions,
+  burstEvents = [],
+  burstResetToken = 0,
+  boardShake = { tier: 'none', nonce: 0 },
   onBallMouseDown,
   onBallMouseEnter,
+  onBoardInteract,
   gridRef,
   backgroundImageUrl,
+  backgroundTheme = null,
   ballStyle,
   effectiveCellSize,
   effectiveLineStrokeWidth,
   effectiveHeartTextSizeClass,
   effectivePowerUpRingStyles
 }) => {
+  const uid = useId().replace(/:/g, '');
   const svgWidth = BOARD_COLS * effectiveCellSize;
   const svgHeight = BOARD_ROWS * effectiveCellSize;
+  const frameStyle = getBackgroundFrameStyle(backgroundTheme);
+  const chrome = getLeaderboardChromePalette(backgroundTheme);
+  const numericStrokeWidth = Number(effectiveLineStrokeWidth) || 8;
 
   const linePoints = selectedBalls
     .map(ball => `${ball.col * effectiveCellSize + effectiveCellSize / 2},${ball.row * effectiveCellSize + effectiveCellSize / 2}`)
@@ -48,24 +68,71 @@ const GameBoard: React.FC<GameBoardProps> = ({
 
   const currentLineColor = selectedBalls.length > 0 ? TAILWIND_STROKE_COLORS[selectedBalls[0].color] : 'stroke-transparent';
 
+  const shakeClass =
+    boardShake.tier === 'bomb'
+      ? (boardShake.nonce % 2 === 0 ? 'animate-boardShakeBombA' : 'animate-boardShakeBombB')
+      : boardShake.tier === 'large'
+        ? (boardShake.nonce % 2 === 0 ? 'animate-boardShakeLargeA' : 'animate-boardShakeLargeB')
+        : '';
+
   return (
     <div
-      className="relative p-2 rounded-lg shadow-2xl"
-      style={{ userSelect: 'none', WebkitUserSelect: 'none', MozUserSelect: 'none', msUserSelect: 'none' }}
+      data-board-shake={boardShake.tier}
+      className={`relative p-2 rounded-[22px] backdrop-blur-md transition-all duration-500 ${shakeClass}`}
+      style={{
+        userSelect: 'none',
+        WebkitUserSelect: 'none',
+        MozUserSelect: 'none',
+        msUserSelect: 'none',
+        background: chrome.panelBg,
+        border: `1px solid ${chrome.logo.rimColor}`,
+        boxShadow: chrome.panelShadow,
+      }}
     >
+      {/* Top & bottom ornamental CrestRails matching LeaderboardTable & menu frames */}
+      <div className="pointer-events-none absolute -top-2 inset-x-8 sm:inset-x-12 z-20">
+        <CrestRail
+          uid={uid}
+          position="top"
+          accentStart={chrome.logo.accentStart}
+          accentMid={chrome.logo.accentMid}
+          accentEnd={chrome.logo.accentEnd}
+          strokeDark={chrome.logo.strokeDark}
+        />
+      </div>
+      <div className="pointer-events-none absolute -bottom-2 inset-x-10 sm:inset-x-14 z-20">
+        <CrestRail
+          uid={uid}
+          position="bottom"
+          accentStart={chrome.logo.accentStart}
+          accentMid={chrome.logo.accentMid}
+          accentEnd={chrome.logo.accentEnd}
+          strokeDark={chrome.logo.strokeDark}
+        />
+      </div>
+
       <div
         ref={gridRef}
-        className="grid gap-0"
+        onMouseDownCapture={onBoardInteract}
+        onTouchStartCapture={onBoardInteract}
+        className="relative grid gap-0 rounded-[14px] overflow-hidden"
         style={{
           gridTemplateRows: `repeat(${BOARD_ROWS}, ${effectiveCellSize}px)`,
           gridTemplateColumns: `repeat(${BOARD_COLS}, ${effectiveCellSize}px)`,
-          backgroundImage: backgroundImageUrl ? `url(${backgroundImageUrl})` : 'none',
+          backgroundImage: backgroundImageUrl ? `url(${backgroundImageUrl})` : frameStyle.fallbackGradient,
           backgroundSize: 'cover',
           backgroundPosition: 'center center',
           backgroundRepeat: 'no-repeat',
+          boxShadow: 'inset 0 0 0 1px rgba(255, 253, 246, 0.12), inset 0 2px 14px rgba(0, 0, 0, 0.48)',
           overflow: 'hidden',
         }}
       >
+        {/* Subtle scrim so all 6 ball colors (including black and white) stay legible on every illustration */}
+        <div
+          className="absolute inset-0 pointer-events-none transition-colors duration-500"
+          style={{ backgroundColor: frameStyle.boardTint }}
+          aria-hidden="true"
+        />
         {board.map((rowState, rowIndex) =>
           rowState.map((cell, colIndex) => {
             const isCellDissolving = dissolvingBalls.some(dBall => dBall.row === rowIndex && dBall.col === colIndex);
@@ -74,12 +141,15 @@ const GameBoard: React.FC<GameBoardProps> = ({
             const isCellFalling = !!animationData;
             const fallSourceRowForCell = animationData?.fromRow;
 
+            const isCellHinted = hintPositions.some(hPos => hPos.row === rowIndex && hPos.col === colIndex);
+
             return (
               <BallCell
                 key={`${rowIndex}-${colIndex}-${cell?.id || 'empty'}`}
                 ball={cell}
                 rowIndex={rowIndex}
                 isSelected={selectedBalls.some(b => b.row === rowIndex && b.col === colIndex)}
+                isHinted={isCellHinted}
                 isDissolving={isCellDissolving}
                 isFalling={isCellFalling}
                 fallSourceRow={fallSourceRowForCell}
@@ -103,11 +173,20 @@ const GameBoard: React.FC<GameBoardProps> = ({
       </div>
       {selectedBalls.length >= MIN_MATCH_LENGTH && (
         <svg
-          className="absolute top-2 left-2 pointer-events-none"
+          className="absolute top-2 left-2 pointer-events-none z-10"
           width={svgWidth}
           height={svgHeight}
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
         >
+          <polyline
+            points={linePoints}
+            className={`${currentLineColor} transition-all duration-50 ease-linear`}
+            fill="none"
+            strokeWidth={numericStrokeWidth + 6}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity="0.3"
+          />
           <polyline
             points={linePoints}
             className={`${currentLineColor} transition-all duration-50 ease-linear`}
@@ -144,6 +223,11 @@ const GameBoard: React.FC<GameBoardProps> = ({
           } as React.CSSProperties}
         />
       ))}
+      <ExplosionCanvas
+        burstEvents={burstEvents}
+        effectiveCellSize={effectiveCellSize}
+        resetToken={burstResetToken}
+      />
     </div>
   );
 };
