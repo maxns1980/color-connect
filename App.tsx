@@ -61,6 +61,18 @@ import {
   isRestartShortcutKey,
   shouldIgnoreRestartKey,
 } from './lib/restart';
+import {
+  DAILY_STREAK_STORAGE_KEY,
+  DailyStreakState,
+  GameMode,
+  createDailyRng,
+  createSeededInitialBoard,
+  generateSeededBall,
+  getUtcDateString,
+  getVisibleStreakCount,
+  parseDailyStreak,
+  updateDailyStreak,
+} from './lib/dailyChallenge';
 import { BoardState, CellState, BallColor, SelectedBallEntity, Position, Ball, HighScoreEntry, BallStyle, ExplosionEffect, GridSizeOption } from './types';
 import { 
   BOARD_ROWS, BOARD_COLS, BALL_COLORS, MIN_MATCH_LENGTH, 
@@ -213,6 +225,15 @@ const allTranslations = {
   api_error_load_scores: { en: "Error loading scores. Please try again later.", pl: "Błąd ładowania wyników. Spróbuj ponownie później." },
   api_error_submit_score: { en: "Error submitting score. Please try again.", pl: "Błąd zapisu wyniku. Spróbuj ponownie." },
   popup_update_close_button: { en: "Close", pl: "Zamknij" },
+  daily_challenge_button_text: { en: "Daily Challenge", pl: "Wyzwanie Dnia" },
+  daily_challenge_button_aria: { en: "Start Daily Challenge", pl: "Rozpocznij Wyzwanie Dnia" },
+  daily_challenge_hud_label: { en: "Daily Challenge", pl: "Wyzwanie Dnia" },
+  daily_leaderboard_title: { en: "Daily Ranking", pl: "Ranking Dnia" },
+  daily_leaderboard_empty: { en: "No daily scores yet. Be the first today!", pl: "Brak wyników dnia. Bądź pierwszy dziś!" },
+  leaderboard_tab_general: { en: "General", pl: "Ogólny" },
+  leaderboard_tab_daily: { en: "Daily", pl: "Dzienny" },
+  daily_streak_aria: { en: "Daily challenge streak: {count} days", pl: "Seria Wyzwania Dnia: {count} dni" },
+  daily_retry_button_text: { en: "Play Again", pl: "Zagraj ponownie" },
 };
 
 const AnimatedScore: React.FC<{ finalScore: number }> = ({ finalScore }) => {
@@ -281,6 +302,19 @@ const App: React.FC = () => {
   const activeMenuTheme = resolveMenuBackground(backgroundPreference, randomMenuBackgroundId);
   
   const [gameStarted, setGameStarted] = useState<boolean>(false);
+  const [gameMode, setGameMode] = useState<GameMode>('normal');
+  const [dailyChallengeDate, setDailyChallengeDate] = useState<string>(() => getUtcDateString());
+  const dailyRngRef = useRef<(() => number) | null>(null);
+  const [dailyStreak, setDailyStreak] = useState<DailyStreakState>(() => {
+    if (typeof window === 'undefined') return { lastCompletedDate: null, streak: 0 };
+    try {
+      return parseDailyStreak(window.localStorage.getItem(DAILY_STREAK_STORAGE_KEY));
+    } catch {
+      return { lastCompletedDate: null, streak: 0 };
+    }
+  });
+  const hasUpdatedStreakThisRoundRef = useRef<boolean>(false);
+  const [leaderboardTab, setLeaderboardTab] = useState<GameMode>('normal');
   const [pausePhase, setPausePhase] = useState<PausePhase>('playing');
   const [resumeCountdown, setResumeCountdown] = useState<number>(RESUME_COUNTDOWN_SECONDS);
   const [isGameOver, setIsGameOver] = useState<boolean>(false);
@@ -289,8 +323,11 @@ const App: React.FC = () => {
   const [timeLeft, setTimeLeft] = useState<number>(GAME_DURATION_SECONDS);
 
   const [highScores, setHighScores] = useState<HighScoreEntry[]>([]);
+  const [dailyHighScores, setDailyHighScores] = useState<HighScoreEntry[]>([]);
   const [isLoadingScores, setIsLoadingScores] = useState<boolean>(false);
+  const [isLoadingDailyScores, setIsLoadingDailyScores] = useState<boolean>(false);
   const [scoresError, setScoresError] = useState<string | null>(null);
+  const [dailyScoresError, setDailyScoresError] = useState<string | null>(null);
   const [playerName, setPlayerName] = useState<string>("");
   const [showNameInput, setShowNameInput] = useState<boolean>(false);
   const [hasSubmittedScoreThisSession, setHasSubmittedScoreThisSession] = useState<boolean>(false);
@@ -383,30 +420,48 @@ const App: React.FC = () => {
       setIsLoadingScores(true);
       setScoresError(null);
       try {
-        if (!supabase.auth) {
-            setScoresError("Supabase client not configured.");
-            setHighScores([]);
-            setIsLoadingScores(false);
-            return;
+        const response = await fetch('/api/high-scores', {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        });
+        if (!response.ok) {
+          throw new Error(`Read failed: ${response.status}`);
         }
-        const { data, error } = await supabase
-          .from('high_scores')
-          .select('name, score, date')
-          .order('score', { ascending: false })
-          .limit(MAX_HIGH_SCORES);
-
-        if (error) throw error;
-        setHighScores(data as HighScoreEntry[] || []); 
+        const data = await response.json();
+        setHighScores(Array.isArray(data) ? (data as HighScoreEntry[]) : []);
       } catch (error: any) {
         console.error("Error fetching high scores:", error);
         setScoresError(error.message || t('api_error_load_scores'));
-        setHighScores([]); 
+        setHighScores([]);
       } finally {
         setIsLoadingScores(false);
       }
     };
 
+    const fetchDailyScores = async () => {
+      setIsLoadingDailyScores(true);
+      setDailyScoresError(null);
+      try {
+        const response = await fetch('/api/high-scores?mode=daily', {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        });
+        if (!response.ok) {
+          throw new Error(`Read failed: ${response.status}`);
+        }
+        const data = await response.json();
+        setDailyHighScores(Array.isArray(data) ? (data as HighScoreEntry[]) : []);
+      } catch (error: any) {
+        console.error("Error fetching daily high scores:", error);
+        setDailyScoresError(error.message || t('api_error_load_scores'));
+        setDailyHighScores([]);
+      } finally {
+        setIsLoadingDailyScores(false);
+      }
+    };
+
     fetchHighScores();
+    fetchDailyScores();
   }, [languageSelected, t]);
 
   useEffect(() => {
@@ -605,16 +660,31 @@ const App: React.FC = () => {
 
       gameTokenRef.current = null; // token is one-time
       const updatedScoresData = await response.json().catch(() => null);
-      if (Array.isArray(updatedScoresData) && updatedScoresData.length > 0) {
-        setHighScores(updatedScoresData as HighScoreEntry[]);
-      } else if (supabase.auth) {
-        // Score saved but no list returned; re-read publicly via anon key.
-        const { data } = await supabase
-          .from('high_scores')
-          .select('name, score, date')
-          .order('score', { ascending: false })
-          .limit(MAX_HIGH_SCORES);
-        if (data) setHighScores(data as HighScoreEntry[]);
+      if (gameMode === 'daily') {
+        if (Array.isArray(updatedScoresData) && updatedScoresData.length > 0) {
+          setDailyHighScores(updatedScoresData as HighScoreEntry[]);
+        } else if (supabase.auth) {
+          const { data } = await supabase
+            .from('high_scores')
+            .select('name, score, date')
+            .eq('challenge_date', dailyChallengeDate)
+            .order('score', { ascending: false })
+            .limit(MAX_HIGH_SCORES);
+          if (data) setDailyHighScores(data as HighScoreEntry[]);
+        }
+      } else {
+        if (Array.isArray(updatedScoresData) && updatedScoresData.length > 0) {
+          setHighScores(updatedScoresData as HighScoreEntry[]);
+        } else if (supabase.auth) {
+          // Score saved but no list returned; re-read publicly via anon key.
+          const { data } = await supabase
+            .from('high_scores')
+            .select('name, score, date')
+            .is('challenge_date', null)
+            .order('score', { ascending: false })
+            .limit(MAX_HIGH_SCORES);
+          if (data) setHighScores(data as HighScoreEntry[]);
+        }
       }
       return true;
     } catch (error: any) {
@@ -624,7 +694,7 @@ const App: React.FC = () => {
     } finally {
       setIsLoadingScores(false);
     }
-  }, [t]);
+  }, [t, gameMode, dailyChallengeDate]);
 
   const checkPossibleMoves = useCallback((currentBoard: BoardState): boolean => {
     return hasPossibleMoves(currentBoard);
@@ -671,7 +741,7 @@ const App: React.FC = () => {
       window.clearTimeout(shuffleTimeoutRef.current);
       shuffleTimeoutRef.current = null;
     }
-    const { board: shuffledBoard } = shuffleBoardWithMove(targetBoard);
+    const { board: shuffledBoard } = shuffleBoardWithMove(targetBoard, dailyRngRef.current ?? Math.random);
     setIsDragging(false);
     setSelectedBalls([]);
     lastHoveredCellRef.current = null;
@@ -755,8 +825,21 @@ const App: React.FC = () => {
   
   useEffect(() => {
     if (isGameOver) {
+      if (gameMode === 'daily' && timeLeft <= 0 && !hasUpdatedStreakThisRoundRef.current) {
+        hasUpdatedStreakThisRoundRef.current = true;
+        setDailyStreak(prev => {
+          const updated = updateDailyStreak(prev, dailyChallengeDate);
+          try {
+            window.localStorage.setItem(DAILY_STREAK_STORAGE_KEY, JSON.stringify(updated));
+          } catch {
+            // Ignore storage quota or privacy-mode errors
+          }
+          return updated;
+        });
+      }
+      const activeBoardScores = gameMode === 'daily' ? dailyHighScores : highScores;
       if (!hasSubmittedScoreThisSession && score > 0) {
-        const qualifies = highScores.length < MAX_HIGH_SCORES || score > (highScores[MAX_HIGH_SCORES - 1]?.score || 0);
+        const qualifies = activeBoardScores.length < MAX_HIGH_SCORES || score > (activeBoardScores[MAX_HIGH_SCORES - 1]?.score || 0);
         setShowNameInput(qualifies);
       } else {
         setShowNameInput(false); 
@@ -764,7 +847,7 @@ const App: React.FC = () => {
     } else {
       setShowNameInput(false);
     }
-  }, [isGameOver, score, highScores, hasSubmittedScoreThisSession]);
+  }, [isGameOver, score, highScores, dailyHighScores, gameMode, dailyChallengeDate, timeLeft, hasSubmittedScoreThisSession]);
   
   useEffect(() => {
     if (isGameOver) {
@@ -780,8 +863,9 @@ const App: React.FC = () => {
       setCurrentPlayerRankDisplay(null);
       return;
     }
+    const activeScores = gameMode === 'daily' ? dailyHighScores : highScores;
     let scoresBetterThanCurrent = 0;
-    for (const hs of highScores) {
+    for (const hs of activeScores) {
       if (hs.score > score) scoresBetterThanCurrent++;
     }
     const playerRank = scoresBetterThanCurrent + 1;
@@ -790,7 +874,7 @@ const App: React.FC = () => {
     } else {
       setCurrentPlayerRankDisplay(null);
     }
-  }, [score, highScores, gameStarted, isGameOver, t]);
+  }, [score, highScores, dailyHighScores, gameMode, gameStarted, isGameOver, t]);
 
   const isAdjacent = (pos1: Position, pos2: Position): boolean => {
     const dr = Math.abs(pos1.row - pos2.row);
@@ -994,7 +1078,9 @@ const App: React.FC = () => {
       for (let r = 0; r < BOARD_ROWS; r++) {
         for (let c = 0; c < BOARD_COLS; c++) {
           if (newBoard[r][c] === null) {
-            const newBall = generateRandomBall(true, localIsUBOnBoard); 
+            const newBall = dailyRngRef.current
+              ? generateSeededBall(dailyRngRef.current, true, localIsUBOnBoard)
+              : generateRandomBall(true, localIsUBOnBoard);
             newBoard[r][c] = newBall;
             if (newBall.powerUpType === 'universalBomb') localIsUBOnBoard = true; 
             newAnimatingBallsMap.set(newBall.id, { fromRow: r - BOARD_ROWS });
@@ -1087,6 +1173,9 @@ const App: React.FC = () => {
       window.clearTimeout(shuffleTimeoutRef.current);
       shuffleTimeoutRef.current = null;
     }
+    dailyRngRef.current = null;
+    hasUpdatedStreakThisRoundRef.current = false;
+    setGameMode('normal');
     setIsShuffling(false);
     setHintPositions([]);
     setIdleResetNonce(prev => prev + 1);
@@ -1102,6 +1191,7 @@ const App: React.FC = () => {
     setShowNameInput(false);
     setPlayerName("");
     setHasSubmittedScoreThisSession(false);
+    setScoresError(null);
     lastHoveredCellRef.current = null;
     setDissolvingBalls([]); 
     setAnimatingBalls(new Map());
@@ -1123,7 +1213,7 @@ const App: React.FC = () => {
     maxChainRef.current = 0;
   }, [clearRestartConfirmation, createInitialBoard]);
 
-  const requestNewGameToken = useCallback(() => {
+  const requestNewGameToken = useCallback((mode: GameMode = 'normal') => {
     // Ask the server for a one-time game session token. The game starts
     // immediately either way; without a token the score just cannot be
     // saved at the end (no direct-insert fallback).
@@ -1131,13 +1221,16 @@ const App: React.FC = () => {
     fetch('/api/high-scores', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'start' }),
+      body: JSON.stringify({ action: 'start', mode }),
     })
       .then(async (response) => {
         if (!response.ok) throw new Error(`Start failed: ${response.status}`);
         const data = await response.json();
         if (tokenRequestRef.current === tokenRequestId && typeof data?.token === 'string') {
           gameTokenRef.current = data.token;
+          if (mode === 'daily' && typeof data?.challengeDate === 'string') {
+            setDailyChallengeDate(data.challengeDate);
+          }
         }
       })
       .catch((error) => {
@@ -1152,6 +1245,7 @@ const App: React.FC = () => {
       window.clearTimeout(shuffleTimeoutRef.current);
       shuffleTimeoutRef.current = null;
     }
+    hasUpdatedStreakThisRoundRef.current = false;
     setIsShuffling(false);
     setHintPositions([]);
     setIdleResetNonce(prev => prev + 1);
@@ -1161,12 +1255,20 @@ const App: React.FC = () => {
     setGameOverAnimationPhase('initial');
     setScore(0);
     setTimeLeft(GAME_DURATION_SECONDS);
-    setBoard(createInitialBoard());
+    if (gameMode === 'daily') {
+      const seededRng = createDailyRng(dailyChallengeDate);
+      dailyRngRef.current = seededRng;
+      setBoard(createSeededInitialBoard(seededRng));
+    } else {
+      dailyRngRef.current = null;
+      setBoard(createInitialBoard());
+    }
     setSelectedBalls([]);
     setIsDragging(false);
     setShowNameInput(false);
     setPlayerName("");
     setHasSubmittedScoreThisSession(false);
+    setScoresError(null);
     lastHoveredCellRef.current = null;
     setDissolvingBalls([]);
     setAnimatingBalls(new Map());
@@ -1186,8 +1288,8 @@ const App: React.FC = () => {
     movesCountRef.current = 0;
     maxChainRef.current = 0;
     setGameStarted(true);
-    requestNewGameToken();
-  }, [clearRestartConfirmation, createInitialBoard, gameBoardBackgroundUrl, backgroundPreference, ballStyle, requestNewGameToken]);
+    requestNewGameToken(gameMode);
+  }, [clearRestartConfirmation, createInitialBoard, gameMode, dailyChallengeDate, gameBoardBackgroundUrl, backgroundPreference, ballStyle, requestNewGameToken]);
 
   const handleQuickRestartPress = useCallback(() => {
     if (!canTogglePause({ languageSelected, gameStarted, isGameOver, timeLeft }) || pausePhase !== 'playing') return;
@@ -1253,7 +1355,24 @@ const App: React.FC = () => {
 
   const handleStartGame = useCallback(() => {
     handleResetGame();
-    requestNewGameToken();
+    setGameMode('normal');
+    dailyRngRef.current = null;
+    requestNewGameToken('normal');
+    const resolved = resolveGameBackground(backgroundPreference, ballStyle);
+    setGameBoardBackgroundUrl(resolved.url);
+    setGameBoardTheme(resolved.theme);
+    setGameStarted(true);
+  }, [handleResetGame, requestNewGameToken, backgroundPreference, ballStyle]);
+
+  const handleStartDailyGame = useCallback(() => {
+    const todayUtc = getUtcDateString();
+    handleResetGame();
+    setGameMode('daily');
+    setDailyChallengeDate(todayUtc);
+    const seededRng = createDailyRng(todayUtc);
+    dailyRngRef.current = seededRng;
+    setBoard(createSeededInitialBoard(seededRng));
+    requestNewGameToken('daily');
     const resolved = resolveGameBackground(backgroundPreference, ballStyle);
     setGameBoardBackgroundUrl(resolved.url);
     setGameBoardTheme(resolved.theme);
@@ -1355,29 +1474,87 @@ const App: React.FC = () => {
     );
   }
 
+  const todayUtcForUi = getUtcDateString();
+  const visibleDailyStreak = getVisibleStreakCount(dailyStreak, todayUtcForUi);
+  const renderLeaderboardToggle = (theme: BackgroundTheme | null) => {
+    const chrome = getLeaderboardChromePalette(theme);
+    return (
+      <div
+        role="tablist"
+        aria-label={language === 'pl' ? 'Typ rankingu' : 'Leaderboard type'}
+        className="inline-flex items-center gap-1 p-1 rounded-xl mb-3"
+        style={{
+          background: chrome.panelBg,
+          border: `1px solid ${chrome.logo.rimColor}`,
+          boxShadow: '0 8px 20px rgba(0, 0, 0, 0.4)',
+        }}
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={leaderboardTab === 'normal'}
+          data-testid="leaderboard-tab-normal"
+          onClick={() => setLeaderboardTab('normal')}
+          className={`px-4 py-1.5 rounded-lg text-xs sm:text-sm font-bold uppercase tracking-[0.06em] transition-all cursor-pointer ${
+            leaderboardTab === 'normal' ? 'text-slate-950' : 'text-slate-200 hover:text-white'
+          }`}
+          style={
+            leaderboardTab === 'normal'
+              ? { background: 'linear-gradient(180deg, #FDE68A 0%, #F59E0B 100%)' }
+              : undefined
+          }
+        >
+          {t('leaderboard_tab_general')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={leaderboardTab === 'daily'}
+          data-testid="leaderboard-tab-daily"
+          onClick={() => setLeaderboardTab('daily')}
+          className={`px-4 py-1.5 rounded-lg text-xs sm:text-sm font-bold uppercase tracking-[0.06em] transition-all cursor-pointer ${
+            leaderboardTab === 'daily' ? 'text-slate-950' : 'text-slate-200 hover:text-white'
+          }`}
+          style={
+            leaderboardTab === 'daily'
+              ? { background: 'linear-gradient(180deg, #FDE68A 0%, #F59E0B 100%)' }
+              : undefined
+          }
+        >
+          {t('leaderboard_tab_daily')}
+        </button>
+      </div>
+    );
+  };
+
   if (showFullLeaderboardPage) {
+    const isDailyTab = leaderboardTab === 'daily';
+    const fullTitle = isDailyTab
+      ? `${t('daily_leaderboard_title')} · ${todayUtcForUi}`
+      : t('full_leaderboard_page_title');
     return renderWithBackdrop(
       <div className="flex flex-col items-center justify-center min-h-screen text-white px-4 py-4 sm:py-5">
-        <h1 className="mb-2 flex justify-center w-full" aria-label={t('full_leaderboard_page_title')}>
+        <h1 className="mb-2 flex justify-center w-full" aria-label={fullTitle}>
           <TitleLogo
             theme={activeMenuTheme}
             variant="hero"
-            titleText="Top 10"
-            subtitleText={language === 'pl' ? 'Wyników' : 'High Scores'}
-            ariaLabel={t('full_leaderboard_page_title')}
+            titleText={isDailyTab ? t('daily_leaderboard_title') : 'Top 10'}
+            subtitleText={isDailyTab ? todayUtcForUi : (language === 'pl' ? 'Wyników' : 'High Scores')}
+            ariaLabel={fullTitle}
             className="max-w-[300px] sm:max-w-[390px]"
           />
         </h1>
+        {renderLeaderboardToggle(activeMenuTheme)}
         <LeaderboardTable
-          entries={highScores}
+          entries={isDailyTab ? dailyHighScores : highScores}
           theme={activeMenuTheme}
           language={language}
           variant="full"
-          title={t('full_leaderboard_page_title')}
-          isLoading={isLoadingScores}
-          errorMessage={scoresError ? t('api_error_load_scores') : null}
+          title={fullTitle}
+          isLoading={isDailyTab ? isLoadingDailyScores : isLoadingScores}
+          errorMessage={(isDailyTab ? dailyScoresError : scoresError) ? t('api_error_load_scores') : null}
           loadingText={t('api_loading_scores')}
-          emptyText={t('welcome_no_high_scores')}
+          emptyText={isDailyTab ? t('daily_leaderboard_empty') : t('welcome_no_high_scores')}
         />
         <SculptedButton
           variant="back"
@@ -1563,6 +1740,11 @@ const App: React.FC = () => {
             >
               { showNameInput ? (
                 <div className="w-full">
+                  {gameMode === 'daily' && (
+                    <p className="text-xs font-bold uppercase tracking-[0.12em] text-amber-300/90 text-center mb-1.5">
+                      {t('daily_challenge_hud_label')} · {dailyChallengeDate}
+                    </p>
+                  )}
                   <h2 className="text-3xl sm:text-4xl font-bold text-amber-300 mb-3 text-center">{t('highscore_new_title')}</h2>
                   <p className="text-2xl sm:text-3xl mb-6 text-center tabular-nums">{t('gameover_your_score_label')}: <span className="font-semibold text-amber-300">{formatLeaderboardScore(score, language)}</span></p>
                   <form onSubmit={handleNameSubmit} className="w-full max-w-xs flex flex-col items-center mx-auto">
@@ -1574,12 +1756,39 @@ const App: React.FC = () => {
                   </form>
                 </div>
               ) : (
-                <div className="text-center">
-                  <h1 className="text-5xl sm:text-6xl font-bold text-rose-400 mb-4">{t('gameover_title')}</h1>
-                  <p className="text-2xl sm:text-3xl mb-8 tabular-nums">{t('gameover_your_score_label')}: <span className="text-amber-300 font-semibold">{formatLeaderboardScore(score, language)}</span></p>
-                  <SculptedButton variant="primary" theme={activeBackdropTheme} size="xl" onClick={handleResetGame}>
-                    {t('gameover_back_to_welcome_button_text')}
-                  </SculptedButton>
+                <div className="text-center w-full">
+                  {gameMode === 'daily' && (
+                    <p className="text-xs font-bold uppercase tracking-[0.12em] text-amber-300/90 mb-1">
+                      {t('daily_challenge_hud_label')} · {dailyChallengeDate}
+                    </p>
+                  )}
+                  <h1 className="text-4xl sm:text-5xl font-bold text-rose-400 mb-2">{t('gameover_title')}</h1>
+                  <p className="text-xl sm:text-2xl mb-4 tabular-nums">{t('gameover_your_score_label')}: <span className="text-amber-300 font-semibold">{formatLeaderboardScore(score, language)}</span></p>
+                  {gameMode === 'daily' && (
+                    <div className="w-full mb-5 text-left">
+                      <LeaderboardTable
+                        entries={dailyHighScores}
+                        theme={activeBackdropTheme}
+                        language={language}
+                        variant="compact"
+                        title={`${t('daily_leaderboard_title')} · ${dailyChallengeDate}`}
+                        isLoading={isLoadingDailyScores}
+                        errorMessage={dailyScoresError ? t('api_error_load_scores') : null}
+                        loadingText={t('api_loading_scores')}
+                        emptyText={t('daily_leaderboard_empty')}
+                      />
+                    </div>
+                  )}
+                  <div className="flex flex-col sm:flex-row gap-3 justify-center">
+                    {gameMode === 'daily' && (
+                      <SculptedButton variant="accent" theme={activeBackdropTheme} size="md" onClick={handleRestartGame}>
+                        {t('daily_retry_button_text')}
+                      </SculptedButton>
+                    )}
+                    <SculptedButton variant="primary" theme={activeBackdropTheme} size={gameMode === 'daily' ? 'md' : 'xl'} onClick={handleResetGame}>
+                      {t('gameover_back_to_welcome_button_text')}
+                    </SculptedButton>
+                  </div>
                 </div>
               )}
             </div>
@@ -1601,27 +1810,55 @@ const App: React.FC = () => {
   }
 
   if (!gameStarted) { 
+    const isDailyTab = leaderboardTab === 'daily';
+    const compactEntries = (isDailyTab ? dailyHighScores : highScores).slice(0, TOP_SCORES_TO_DISPLAY);
+    const compactTitle = isDailyTab
+      ? `${t('daily_leaderboard_title')} · ${todayUtcForUi}`
+      : t('welcome_top_scores_title');
+
     return renderWithBackdrop(
       <div className="flex flex-col items-center justify-center min-h-screen text-white p-6">
         <h1 className="mb-3 flex justify-center w-full" aria-label={t('welcome_title')}>
           <TitleLogo theme={activeMenuTheme} variant="hero" />
         </h1>
-        <p className="text-lg sm:text-xl text-slate-200 mb-6 text-center max-w-md drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">{t('welcome_subtitle')}</p>
+        <p className="text-lg sm:text-xl text-slate-200 mb-4 text-center max-w-md drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">{t('welcome_subtitle')}</p>
+        {renderLeaderboardToggle(activeMenuTheme)}
         <LeaderboardTable
-          entries={highScores.slice(0, TOP_SCORES_TO_DISPLAY)}
+          entries={compactEntries}
           theme={activeMenuTheme}
           language={language}
           variant="compact"
-          title={t('welcome_top_scores_title')}
-          isLoading={isLoadingScores}
-          errorMessage={scoresError ? t('api_error_load_scores') : null}
+          title={compactTitle}
+          isLoading={isDailyTab ? isLoadingDailyScores : isLoadingScores}
+          errorMessage={(isDailyTab ? dailyScoresError : scoresError) ? t('api_error_load_scores') : null}
           loadingText={t('api_loading_scores')}
-          emptyText={t('welcome_no_high_scores')}
+          emptyText={isDailyTab ? t('daily_leaderboard_empty') : t('welcome_no_high_scores')}
           className="mb-7"
         />
         <div className="flex flex-col space-y-3.5 w-full max-w-xs sm:max-w-sm">
           <SculptedButton data-start="true" variant="primary" theme={activeMenuTheme} size="xl" onClick={handleStartGame} className="w-full">
             {t('welcome_start_button_text')}
+          </SculptedButton>
+          <SculptedButton
+            data-testid="daily-challenge-button"
+            variant="accent"
+            theme={activeMenuTheme}
+            size="lg"
+            onClick={handleStartDailyGame}
+            aria-label={t('daily_challenge_button_aria')}
+            className="w-full"
+          >
+            <span>{t('daily_challenge_button_text')}</span>
+            {visibleDailyStreak > 0 && (
+              <span
+                data-testid="daily-streak-badge"
+                aria-label={t('daily_streak_aria', { count: visibleDailyStreak })}
+                className="ml-2 inline-flex items-center gap-1 rounded-full bg-black/30 px-2.5 py-0.5 text-sm font-extrabold text-amber-100 border border-amber-200/40 tabular-nums"
+              >
+                <span aria-hidden="true">🔥</span>
+                <span>{visibleDailyStreak}</span>
+              </span>
+            )}
           </SculptedButton>
           <SculptedButton variant="secondary" theme={activeMenuTheme} size="lg" onClick={() => setShowInstructionsPage(true)} className="w-full">
             {t('welcome_instructions_button_text')}
@@ -1667,6 +1904,7 @@ const App: React.FC = () => {
           pauseLabel={t('game_pause_button_text')}
           pauseAriaLabel={t('game_pause_button_aria')}
           isPaused={pausePhase !== 'playing'}
+          modeBadge={gameMode === 'daily' ? `${t('daily_challenge_hud_label')} · ${dailyChallengeDate}` : null}
         />
         <div
           className="relative"

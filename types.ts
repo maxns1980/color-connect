@@ -29,6 +29,7 @@ export interface HighScoreEntry {
   name: string;
   score: number;
   date: string; // Added date field
+  challenge_date?: string | null; // UTC YYYY-MM-DD for daily challenge, null for normal
 }
 
 export interface ExplosionEffect {

@@ -13,9 +13,29 @@ interface UpdateRelease {
 
 const UPDATE_RELEASES: readonly UpdateRelease[] = [
   {
+    version: 'Update v3.1',
+    date: '30/12/2026',
+    featured: true,
+    pl: [
+      'Wyzwanie Dnia: ta sama plansza dla wszystkich graczy, osobny ranking dnia i licznik serii dni',
+      'Pauza z zakrytą planszą i odliczaniem wznowienia',
+      'Podpowiedź po 5 sekundach bezczynności',
+      'Szybki restart przyciskiem „Od nowa” (klawisz R)',
+      'Automatyczne mieszanie planszy, gdy zabraknie możliwych ruchów',
+      'Przełącznik rankingu Ogólny / Dzienny',
+    ],
+    en: [
+      'Daily Challenge: same board for all players, separate daily ranking and streak counter',
+      'Pause with fully covered board and 3-2-1 resume countdown',
+      'Idle hint after 5 seconds of inactivity',
+      'Quick restart with the "Restart" button (R key)',
+      'Automatic board shuffle when no moves remain',
+      'General / Daily leaderboard switcher',
+    ],
+  },
+  {
     version: 'Update v3.0',
     date: '29/12/2026',
-    featured: true,
     pl: [
       'Nowe rzeźbione logo gry i spójna oprawa ekranów',
       'Odświeżona tabela Top 10 i Top 3 z medalionami podium',

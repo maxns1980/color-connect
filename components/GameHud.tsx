@@ -17,6 +17,7 @@ interface GameHudProps {
   pauseLabel?: string;
   pauseAriaLabel?: string;
   isPaused?: boolean;
+  modeBadge?: string | null;
 }
 
 const GameHud: React.FC<GameHudProps> = ({
@@ -33,6 +34,7 @@ const GameHud: React.FC<GameHudProps> = ({
   pauseLabel,
   pauseAriaLabel,
   isPaused = false,
+  modeBadge = null,
 }) => {
   const chrome = getLeaderboardChromePalette(theme);
   const surfaceTokens = getSculptedButtonTokens('secondary', theme, false);
@@ -42,6 +44,30 @@ const GameHud: React.FC<GameHudProps> = ({
       className="flex flex-col items-center"
       style={{ width: `${widthPx}px`, maxWidth: '100%' }}
     >
+      {modeBadge && (
+        <div
+          data-testid="daily-mode-badge"
+          className="mb-1.5 inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-[11px] sm:text-xs font-bold uppercase tracking-[0.08em]"
+          style={{
+            background: chrome.panelBg,
+            border: `1px solid ${chrome.logo.accentMid}`,
+            color: chrome.scoreText.gold,
+            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.45)',
+          }}
+        >
+          <span
+            aria-hidden="true"
+            className="w-1.5 h-1.5 rotate-45 shrink-0"
+            style={{ backgroundColor: chrome.scoreText.gold }}
+          />
+          <span>{modeBadge}</span>
+          <span
+            aria-hidden="true"
+            className="w-1.5 h-1.5 rotate-45 shrink-0"
+            style={{ backgroundColor: chrome.scoreText.gold }}
+          />
+        </div>
+      )}
       <div
         className="relative w-full overflow-hidden rounded-[16px] backdrop-blur-md px-3.5 py-2 sm:px-4 sm:py-2.5 flex items-center justify-between gap-2"
         style={{

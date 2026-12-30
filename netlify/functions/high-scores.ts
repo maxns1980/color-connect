@@ -5,6 +5,9 @@ interface HandlerEvent {
   httpMethod: string;
   headers: Record<string, string | undefined>;
   body?: string | null;
+  queryStringParameters?: Record<string, string | undefined>;
+  rawUrl?: string;
+  rawQuery?: string;
 }
 
 type HandlerResponse = {
@@ -34,12 +37,16 @@ const getStore = ({ name }: { name: string }) => {
  * Secure high-score endpoint for Color Connect.
  *
  * Flow:
- *  1. POST { action: "start" }  -> one-time, HMAC-signed game session token.
+ *  1. POST { action: "start", mode?: "normal" | "daily" }
+ *     -> one-time, HMAC-signed game session token (includes server-assigned
+ *        mode and UTC challengeDate for daily runs).
  *  2. POST { action: "submit", token, name, score, moves, maxChain }
  *     -> token, elapsed time, score plausibility, name and rate limits are
  *        verified here, then the score is written to Supabase with the
  *        service-role key (server-side only, from Netlify env vars).
- *  3. GET -> current top scores (public read).
+ *        challenge_date is taken strictly from the signed token (null for normal).
+ *  3. GET -> current normal top scores (challenge_date IS NULL).
+ *     GET ?mode=daily -> today's (UTC) daily challenge top 20.
  *
  * The browser never inserts into Supabase directly any more. The anon key in
  * the client is only used for reading, and RLS must block anon INSERT
@@ -51,10 +58,13 @@ const getStore = ({ name }: { name: string }) => {
  *  - SUPABASE_SERVICE_ROLE_KEY service-role / secret key (server only!)
  */
 
+type GameMode = "normal" | "daily";
+
 interface HighScoreEntry {
   name: string;
   score: number;
   date: string;
+  challenge_date?: string | null;
 }
 
 interface TokenPayload {
@@ -62,7 +72,31 @@ interface TokenPayload {
   nonce: string;
   iat: number; // issued-at, unix seconds
   exp: number; // expiry, unix seconds
+  mode?: GameMode; // omitted on legacy tokens -> treated as "normal"
+  challengeDate?: string | null; // YYYY-MM-DD (UTC) for daily, null for normal
 }
+
+const UTC_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const getUtcDateString = (date: Date = new Date()): string =>
+  date.toISOString().slice(0, 10);
+
+const getQueryMode = (event: HandlerEvent): string | undefined => {
+  if (event.queryStringParameters && typeof event.queryStringParameters.mode === "string") {
+    return event.queryStringParameters.mode;
+  }
+  if (event.rawQuery) {
+    return new URLSearchParams(event.rawQuery).get("mode") ?? undefined;
+  }
+  if (event.rawUrl) {
+    try {
+      return new URL(event.rawUrl).searchParams.get("mode") ?? undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+};
 
 const MAX_HIGH_SCORES = 20;
 const TOKEN_TTL_SECONDS = 60 * 60; // player may idle on the name form
@@ -104,19 +138,25 @@ const base64UrlEncode = (input: Buffer | string): string =>
 const sign = (payloadB64: string, secret: string): string =>
   createHmac("sha256", secret).update(payloadB64).digest("base64url");
 
-const issueToken = (secret: string): string => {
+const issueToken = (secret: string, mode: GameMode = "normal"): { token: string; challengeDate: string | null } => {
   const now = Math.floor(Date.now() / 1000);
+  const challengeDate = mode === "daily" ? getUtcDateString() : null;
   const payload: TokenPayload = {
     v: 1,
     nonce: randomBytes(24).toString("base64url"),
     iat: now,
     exp: now + TOKEN_TTL_SECONDS,
+    mode,
+    challengeDate,
   };
   const payloadB64 = base64UrlEncode(JSON.stringify(payload));
-  return `${payloadB64}.${sign(payloadB64, secret)}`;
+  return {
+    token: `${payloadB64}.${sign(payloadB64, secret)}`,
+    challengeDate,
+  };
 };
 
-const verifyToken = (token: unknown, secret: string): TokenPayload | null => {
+const verifyToken = (token: unknown, secret: string): (TokenPayload & { mode: GameMode; challengeDate: string | null }) | null => {
   if (typeof token !== "string" || token.length > 512) return null;
   const parts = token.split(".");
   if (parts.length !== 2) return null;
@@ -137,7 +177,20 @@ const verifyToken = (token: unknown, secret: string): TokenPayload | null => {
     if (typeof payload.iat !== "number" || typeof payload.exp !== "number") return null;
     if (payload.iat > now + 60) return null; // issued in the future
     if (payload.exp < now) return null; // expired
-    return payload;
+
+    // Backwards compatibility: legacy tokens without mode are treated as "normal".
+    const mode: GameMode = payload.mode === undefined ? "normal" : payload.mode;
+    if (mode !== "normal" && mode !== "daily") return null;
+
+    let challengeDate: string | null = null;
+    if (mode === "daily") {
+      if (typeof payload.challengeDate !== "string" || !UTC_DATE_RE.test(payload.challengeDate)) {
+        return null;
+      }
+      challengeDate = payload.challengeDate;
+    }
+
+    return { ...payload, mode, challengeDate };
   } catch {
     return null;
   }
@@ -261,9 +314,14 @@ const supabaseHeaders = (serviceRoleKey: string): Record<string, string> => {
 const fetchTopScores = async (
   supabaseUrl: string,
   serviceRoleKey: string,
+  challengeDate: string | null = null,
 ): Promise<HighScoreEntry[]> => {
+  const filter =
+    challengeDate === null
+      ? "challenge_date=is.null"
+      : `challenge_date=eq.${encodeURIComponent(challengeDate)}`;
   const response = await fetch(
-    `${supabaseUrl}/rest/v1/high_scores?select=name,score,date&order=score.desc&limit=${MAX_HIGH_SCORES}`,
+    `${supabaseUrl}/rest/v1/high_scores?select=name,score,date&${filter}&order=score.desc&limit=${MAX_HIGH_SCORES}`,
     { headers: supabaseHeaders(serviceRoleKey) },
   );
   if (!response.ok) {
@@ -322,7 +380,13 @@ const handler: Handler = async (event: HandlerEvent) => {
 
   if (event.httpMethod === "GET") {
     try {
-      const scores = await fetchTopScores(config.supabaseUrl, config.serviceRoleKey);
+      const requestedMode = getQueryMode(event);
+      const challengeDate = requestedMode === "daily" ? getUtcDateString() : null;
+      const scores = await fetchTopScores(
+        config.supabaseUrl,
+        config.serviceRoleKey,
+        challengeDate,
+      );
       return respond(200, scores);
     } catch (error) {
       console.error("Error reading high scores:", error);
@@ -350,13 +414,22 @@ const handler: Handler = async (event: HandlerEvent) => {
   const ip = getClientIp(event);
 
   if (body.action === "start") {
+    if (body.mode !== undefined && body.mode !== "normal" && body.mode !== "daily") {
+      return respond(400, { message: "Invalid game mode." });
+    }
+    const mode: GameMode = body.mode === "daily" ? "daily" : "normal";
     const allowed = await checkRateLimit(
       store, "start", ip, config.secret, START_LIMIT_PER_HOUR,
     );
     if (!allowed) {
       return respond(429, { message: "Too many games started. Try again later." });
     }
-    return respond(200, { token: issueToken(config.secret) });
+    const issued = issueToken(config.secret, mode);
+    return respond(200, {
+      token: issued.token,
+      mode,
+      challengeDate: issued.challengeDate,
+    });
   }
 
   if (body.action === "submit") {
@@ -400,11 +473,15 @@ const handler: Handler = async (event: HandlerEvent) => {
       return respond(502, { message: "Failed to submit score." });
     }
 
+    // challenge_date is taken strictly from the server-signed token, never from the client body.
+    const challengeDate = payload.challengeDate;
+
     try {
       await insertScore(config.supabaseUrl, config.serviceRoleKey, {
         name,
         score,
         date: todayFormatted(),
+        challenge_date: challengeDate,
       });
     } catch (error) {
       console.error("Error inserting high score:", error);
@@ -418,7 +495,11 @@ const handler: Handler = async (event: HandlerEvent) => {
     }
 
     try {
-      const scores = await fetchTopScores(config.supabaseUrl, config.serviceRoleKey);
+      const scores = await fetchTopScores(
+        config.supabaseUrl,
+        config.serviceRoleKey,
+        challengeDate,
+      );
       return respond(200, scores);
     } catch {
       // The score was saved; the client will re-read the ranking itself.
