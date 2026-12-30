@@ -600,30 +600,7 @@ const App: React.FC = () => {
     }
   }, [gameStarted, isGameOver, ballStyle]);
 
-  useEffect(() => {
-    let timerId: number | undefined;
-    const handleDocumentInteraction = (e: PointerEvent) => {
-      if (!e.isTrusted) return;
-      setShowUpdatePopup(false);
-    };
 
-    if (!languageSelected && showUpdatePopup) {
-      timerId = window.setTimeout(() => {
-        setShowUpdatePopup(false);
-      }, 15000);
-
-      document.addEventListener('pointerdown', handleDocumentInteraction);
-
-      return () => {
-        clearTimeout(timerId);
-        document.removeEventListener('pointerdown', handleDocumentInteraction);
-      };
-    }
-    return () => {
-      clearTimeout(timerId);
-      document.removeEventListener('pointerdown', handleDocumentInteraction);
-    };
-  }, [languageSelected, showUpdatePopup]);
 
   // Scores are submitted ONLY through the Netlify function, which verifies
   // the one-time game token, elapsed time and score plausibility before
