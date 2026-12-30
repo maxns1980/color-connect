@@ -73,6 +73,11 @@ import {
   parseDailyStreak,
   updateDailyStreak,
 } from './lib/dailyChallenge';
+import {
+  ExplosionBurstBall,
+  ExplosionBurstEvent,
+  getBoardShakeTier,
+} from './lib/explosions';
 import { BoardState, CellState, BallColor, SelectedBallEntity, Position, Ball, HighScoreEntry, BallStyle, ExplosionEffect, GridSizeOption } from './types';
 import { 
   BOARD_ROWS, BOARD_COLS, BALL_COLORS, MIN_MATCH_LENGTH, 
@@ -349,6 +354,11 @@ const App: React.FC = () => {
   const [animatingBalls, setAnimatingBalls] = useState<Map<string, { fromRow: number }>>(new Map());
   const [activeExplosions, setActiveExplosions] = useState<ExplosionEffect[]>([]);
   const [activeSmallExplosions, setActiveSmallExplosions] = useState<ExplosionEffect[]>([]);
+  const [burstEvents, setBurstEvents] = useState<ExplosionBurstEvent[]>([]);
+  const [burstResetToken, setBurstResetToken] = useState<number>(0);
+  const [boardShake, setBoardShake] = useState<{ tier: 'none' | 'large' | 'bomb'; nonce: number }>({ tier: 'none', nonce: 0 });
+  const boardShakeTimeoutRef = useRef<number | null>(null);
+  const burstCleanupTimeoutsRef = useRef<number[]>([]);
   const [isBoardUpdating, setIsBoardUpdating] = useState<boolean>(false);
   const [isShuffling, setIsShuffling] = useState<boolean>(false);
   const shuffleTimeoutRef = useRef<number | null>(null);
@@ -752,6 +762,12 @@ const App: React.FC = () => {
         window.clearTimeout(restartConfirmTimeoutRef.current);
         restartConfirmTimeoutRef.current = null;
       }
+      if (boardShakeTimeoutRef.current !== null) {
+        window.clearTimeout(boardShakeTimeoutRef.current);
+        boardShakeTimeoutRef.current = null;
+      }
+      burstCleanupTimeoutsRef.current.forEach((id) => window.clearTimeout(id));
+      burstCleanupTimeoutsRef.current = [];
     };
   }, []);
 
@@ -1003,6 +1019,59 @@ const App: React.FC = () => {
       return { row, col };
     });
 
+    // Snapshot dissolving balls before the board is cleared so every ball bursts in its own color & style.
+    const hasColorBomb = activatedColorBombs.length > 0;
+    const hasUniversalBomb = activatedUniversalBombs.length > 0;
+    const burstBalls: ExplosionBurstBall[] = finalDissolvingPositions.map((pos) => {
+      const cellBall = board[pos.row][pos.col];
+      return {
+        row: pos.row,
+        col: pos.col,
+        color: cellBall?.color ?? currentChainForLogic[0].color,
+        powerUpType: cellBall?.powerUpType,
+        isChainBall: chainBallsPositions.has(`${pos.row}-${pos.col}`),
+      };
+    });
+
+    const anchorBalls =
+      hasUniversalBomb
+        ? activatedUniversalBombs
+        : hasColorBomb
+          ? activatedColorBombs
+          : currentChainForLogic;
+    const centerRow = anchorBalls.reduce((sum, b) => sum + b.row, 0) / anchorBalls.length;
+    const centerCol = anchorBalls.reduce((sum, b) => sum + b.col, 0) / anchorBalls.length;
+
+    const newBurstEvent: ExplosionBurstEvent = {
+      id: crypto.randomUUID(),
+      balls: burstBalls,
+      ballStyle,
+      chainLength: currentChainForLogic.length,
+      scoreGain: currentScoreGain,
+      hasColorBomb,
+      hasUniversalBomb,
+      centerRow,
+      centerCol,
+    };
+    setBurstEvents((prev) => [...prev, newBurstEvent]);
+    const cleanupTimer = window.setTimeout(() => {
+      setBurstEvents((prev) => prev.filter((evt) => evt.id !== newBurstEvent.id));
+      burstCleanupTimeoutsRef.current = burstCleanupTimeoutsRef.current.filter((id) => id !== cleanupTimer);
+    }, 750);
+    burstCleanupTimeoutsRef.current.push(cleanupTimer);
+
+    const shakeTier = getBoardShakeTier(currentChainForLogic.length, hasColorBomb || hasUniversalBomb);
+    if (shakeTier !== 'none') {
+      if (boardShakeTimeoutRef.current !== null) {
+        window.clearTimeout(boardShakeTimeoutRef.current);
+      }
+      setBoardShake((prev) => ({ tier: shakeTier, nonce: prev.nonce + 1 }));
+      boardShakeTimeoutRef.current = window.setTimeout(() => {
+        boardShakeTimeoutRef.current = null;
+        setBoardShake((prev) => ({ tier: 'none', nonce: prev.nonce }));
+      }, shakeTier === 'bomb' ? 480 : 380);
+    }
+
     setDissolvingBalls(finalDissolvingPositions);
 
     if (currentScoreGain > 0) {
@@ -1079,7 +1148,7 @@ const App: React.FC = () => {
         }
       }, FALL_ANIMATION_DURATION_MS);
     }, DISSOLVE_ANIMATION_DURATION_MS);
-  }, [board, selectedBalls, checkPossibleMoves, triggerBoardShuffle, setScore, setTimeLeft, setBoard, isUniversalBombOnBoard, playSoundEffect]);
+  }, [board, selectedBalls, ballStyle, checkPossibleMoves, triggerBoardShuffle, setScore, setTimeLeft, setBoard, isUniversalBombOnBoard, playSoundEffect]);
 
   useEffect(() => {
     const handleMouseUpGlobal = (e: MouseEvent) => {
@@ -1174,6 +1243,15 @@ const App: React.FC = () => {
     setAnimatingBalls(new Map());
     setActiveExplosions([]); 
     setActiveSmallExplosions([]);
+    setBurstEvents([]);
+    setBurstResetToken((prev) => prev + 1);
+    setBoardShake((prev) => ({ tier: 'none', nonce: prev.nonce }));
+    if (boardShakeTimeoutRef.current !== null) {
+      window.clearTimeout(boardShakeTimeoutRef.current);
+      boardShakeTimeoutRef.current = null;
+    }
+    burstCleanupTimeoutsRef.current.forEach((id) => window.clearTimeout(id));
+    burstCleanupTimeoutsRef.current = [];
     setIsBoardUpdating(false);
     setGameStarted(false); 
     setShowOptionsPage(false); 
@@ -1251,6 +1329,15 @@ const App: React.FC = () => {
     setAnimatingBalls(new Map());
     setActiveExplosions([]);
     setActiveSmallExplosions([]);
+    setBurstEvents([]);
+    setBurstResetToken((prev) => prev + 1);
+    setBoardShake((prev) => ({ tier: 'none', nonce: prev.nonce }));
+    if (boardShakeTimeoutRef.current !== null) {
+      window.clearTimeout(boardShakeTimeoutRef.current);
+      boardShakeTimeoutRef.current = null;
+    }
+    burstCleanupTimeoutsRef.current.forEach((id) => window.clearTimeout(id));
+    burstCleanupTimeoutsRef.current = [];
     setIsBoardUpdating(false);
     setCurrentPlayerRankDisplay(null);
     setIsUniversalBombOnBoard(false);
@@ -1914,6 +2001,9 @@ const App: React.FC = () => {
               animatingBalls={animatingBalls} 
               activeExplosions={activeExplosions} 
               activeSmallExplosions={activeSmallExplosions}
+              burstEvents={burstEvents}
+              burstResetToken={burstResetToken}
+              boardShake={boardShake}
               onBallMouseDown={handleBallMouseDown} 
               onBallMouseEnter={handleBallMouseEnter} 
               onBoardInteract={clearHintAndResetIdleTimer}

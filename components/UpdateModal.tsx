@@ -13,9 +13,23 @@ interface UpdateRelease {
 
 const UPDATE_RELEASES: readonly UpdateRelease[] = [
   {
+    version: 'Update v3.2',
+    date: '31/12/2026',
+    featured: true,
+    pl: [
+      'Efektowne wybuchy kulek, inny efekt dla każdego stylu',
+      'Intensywność zależna od długości łańcucha: fala uderzeniowa (4–5), błysk, wstrząs planszy i większy animowany napis z punktami (6+)',
+      'Najmocniejsze wybuchy Bomby Kolorowej i Bomby Kulki z falą uderzeniową na całą planszę',
+    ],
+    en: [
+      'Spectacular ball explosions with a unique effect for each style',
+      'Chain-scaled intensity: shockwave ring (4–5), board flash, subtle shake, and larger animated score popup (6+)',
+      'Massive Color Bomb and Bomb Ball blasts with full-board shockwaves',
+    ],
+  },
+  {
     version: 'Update v3.1',
     date: '30/12/2026',
-    featured: true,
     pl: [
       'Wyzwanie Dnia: ta sama plansza dla wszystkich graczy, osobny ranking dnia i licznik serii dni',
       'Pauza z zakrytą planszą i odliczaniem wznowienia',

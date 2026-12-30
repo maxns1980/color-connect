@@ -1,1 +1,7 @@
-{"name":"color-connect v3.5","description":"Imported from GitHub: maxns1980/color-connect","requestFramePermissions":[],"prompt":"","majorCapabilities":[]}
+{
+  "name": "Remix color-connect",
+  "description": "Imported from GitHub: maxns1980/color-connect",
+  "requestFramePermissions": [],
+  "prompt": "",
+  "majorCapabilities": []
+}

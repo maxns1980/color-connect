@@ -2,9 +2,11 @@ import React, { useId } from 'react';
 import { BoardState, SelectedBallEntity, Ball, Position, BallStyle, ExplosionEffect } from '../types';
 import BallCell from './BallCell';
 import CrestRail from './CrestRail';
+import ExplosionCanvas from './ExplosionCanvas';
 import { BOARD_ROWS, BOARD_COLS, TAILWIND_STROKE_COLORS, MIN_MATCH_LENGTH, EXPLOSION_ANIMATION_DURATION_MS, SMALL_EXPLOSION_ANIMATION_DURATION_MS } from '../constants';
 import { BackgroundTheme, getBackgroundFrameStyle } from '../lib/backgrounds';
 import { getLeaderboardChromePalette } from '../lib/leaderboard';
+import { ExplosionBurstEvent } from '../lib/explosions';
 
 interface GameBoardProps {
   board: BoardState;
@@ -14,6 +16,9 @@ interface GameBoardProps {
   animatingBalls: Map<string, { fromRow: number }>;
   activeExplosions: ExplosionEffect[];
   activeSmallExplosions: ExplosionEffect[];
+  burstEvents?: ExplosionBurstEvent[];
+  burstResetToken?: number;
+  boardShake?: { tier: 'none' | 'large' | 'bomb'; nonce: number };
   onBallMouseDown: (e: React.MouseEvent | React.TouchEvent, row: number, col: number, ball: Ball) => void;
   onBallMouseEnter: (e: React.MouseEvent, row: number, col: number, ball: Ball | null) => void;
   onBoardInteract?: () => void;
@@ -35,6 +40,9 @@ const GameBoard: React.FC<GameBoardProps> = ({
   animatingBalls,
   activeExplosions,
   activeSmallExplosions,
+  burstEvents = [],
+  burstResetToken = 0,
+  boardShake = { tier: 'none', nonce: 0 },
   onBallMouseDown,
   onBallMouseEnter,
   onBoardInteract,
@@ -60,9 +68,17 @@ const GameBoard: React.FC<GameBoardProps> = ({
 
   const currentLineColor = selectedBalls.length > 0 ? TAILWIND_STROKE_COLORS[selectedBalls[0].color] : 'stroke-transparent';
 
+  const shakeClass =
+    boardShake.tier === 'bomb'
+      ? (boardShake.nonce % 2 === 0 ? 'animate-boardShakeBombA' : 'animate-boardShakeBombB')
+      : boardShake.tier === 'large'
+        ? (boardShake.nonce % 2 === 0 ? 'animate-boardShakeLargeA' : 'animate-boardShakeLargeB')
+        : '';
+
   return (
     <div
-      className="relative p-2 rounded-[22px] backdrop-blur-md transition-all duration-500"
+      data-board-shake={boardShake.tier}
+      className={`relative p-2 rounded-[22px] backdrop-blur-md transition-all duration-500 ${shakeClass}`}
       style={{
         userSelect: 'none',
         WebkitUserSelect: 'none',
@@ -207,6 +223,11 @@ const GameBoard: React.FC<GameBoardProps> = ({
           } as React.CSSProperties}
         />
       ))}
+      <ExplosionCanvas
+        burstEvents={burstEvents}
+        effectiveCellSize={effectiveCellSize}
+        resetToken={burstResetToken}
+      />
     </div>
   );
 };

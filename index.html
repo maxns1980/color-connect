@@ -200,6 +200,64 @@
     .no-scrollbar::-webkit-scrollbar {
       display: none;
     }
+
+    @keyframes boardShakeLargeA {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      15% { transform: translate3d(-4px, 2px, 0); }
+      30% { transform: translate3d(4px, -2px, 0); }
+      45% { transform: translate3d(-3px, -1px, 0); }
+      60% { transform: translate3d(3px, 2px, 0); }
+      75% { transform: translate3d(-1.5px, 0.5px, 0); }
+      90% { transform: translate3d(1px, -0.5px, 0); }
+    }
+
+    @keyframes boardShakeLargeB {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      15% { transform: translate3d(-4px, 2px, 0); }
+      30% { transform: translate3d(4px, -2px, 0); }
+      45% { transform: translate3d(-3px, -1px, 0); }
+      60% { transform: translate3d(3px, 2px, 0); }
+      75% { transform: translate3d(-1.5px, 0.5px, 0); }
+      90% { transform: translate3d(1px, -0.5px, 0); }
+    }
+
+    @keyframes boardShakeBombA {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      12% { transform: translate3d(-7px, 4px, 0); }
+      24% { transform: translate3d(7px, -4px, 0); }
+      36% { transform: translate3d(-6px, -3px, 0); }
+      48% { transform: translate3d(5px, 4px, 0); }
+      62% { transform: translate3d(-3.5px, 2px, 0); }
+      76% { transform: translate3d(2.5px, -1.5px, 0); }
+      88% { transform: translate3d(-1px, 0.5px, 0); }
+    }
+
+    @keyframes boardShakeBombB {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      12% { transform: translate3d(-7px, 4px, 0); }
+      24% { transform: translate3d(7px, -4px, 0); }
+      36% { transform: translate3d(-6px, -3px, 0); }
+      48% { transform: translate3d(5px, 4px, 0); }
+      62% { transform: translate3d(-3.5px, 2px, 0); }
+      76% { transform: translate3d(2.5px, -1.5px, 0); }
+      88% { transform: translate3d(-1px, 0.5px, 0); }
+    }
+
+    .animate-boardShakeLargeA {
+      animation: boardShakeLargeA 360ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+    }
+
+    .animate-boardShakeLargeB {
+      animation: boardShakeLargeB 360ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+    }
+
+    .animate-boardShakeBombA {
+      animation: boardShakeBombA 460ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+    }
+
+    .animate-boardShakeBombB {
+      animation: boardShakeBombB 460ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+    }
   </style>
 </head>
 <body class="min-h-screen bg-slate-900">
