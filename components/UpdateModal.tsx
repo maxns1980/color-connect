@@ -13,9 +13,45 @@ interface UpdateRelease {
 
 const UPDATE_RELEASES: readonly UpdateRelease[] = [
   {
-    version: 'Update v3.2',
+    version: 'Update v3.4',
     date: '31/12/2026',
     featured: true,
+    pl: [
+      '6 nowych szerokich teł do odblokowania osiągnięciami (6 starych teł zostaje otwartych od razu)',
+      'Las: 5 000 pkt w jednej rundzie • Ocean: łańcuch 7+ kulek • Egipt: Combo x3 • Zima: seria 3 dni w Wyzwaniu Dnia • Kosmos: 10 000 pkt w jednej rundzie • Cyberpunk: Combo x5',
+      'Zablokowane tła mają kłódkę i opis warunku — nie można ich wybrać ani wylosować przed odblokowaniem',
+      'Odblokowania zapisują się w localStorage i wyświetlają krótkie powiadomienie o nowym tle',
+      'Zaktualizowana instrukcja gry „Jak grać” z listą warunków odblokowania',
+    ],
+    en: [
+      '6 widescreen backgrounds now unlock through achievements (the 6 classic themes remain open)',
+      'Enchanted Forest: 5,000 pts in one round • Ocean: 7+ ball chain • Egypt: Combo x3 • Winter: 3-day Daily Challenge streak • Cosmos: 10,000 pts in one round • Cyberpunk: Combo x5',
+      'Locked themes show a padlock and unlock requirement and cannot be selected or randomly picked until earned',
+      'Unlocks are saved in localStorage and trigger a brief notification banner when earned',
+      'Updated "How to Play" instructions with all unlock requirements',
+    ],
+  },
+  {
+    version: 'Update v3.3',
+    date: '31/12/2026',
+    pl: [
+      'System COMBO: łańcuchy 3+ kulek uruchamiają i przedłużają combo (4 sekundy na kolejne połączenie)',
+      'Napis COMBO pojawia się już przy pierwszym połączeniu 3+ kulek, a kolejne podnoszą mnożnik do x5 (COMBO x2, x3...)',
+      'Duży, półprzezroczysty, pulsujący napis COMBO na skos planszy i pasek czasu 4 s pod HUD-em',
+      'Po zakończeniu czasu napis COMBO wybucha cząsteczkami w stylu aktualnych kulek; pauza zatrzymuje zegar combo',
+      'Zaktualizowana instrukcja gry „Jak grać” z opisem systemu combo',
+    ],
+    en: [
+      'COMBO system: 3+ ball chains start and extend a combo (4 seconds for the next match)',
+      'The COMBO banner appears right on your first 3+ chain and scales up to x5 (COMBO x2, x3...)',
+      'Large, translucent, pulsing diagonal COMBO overlay across the board and a 4s combo timer bar under the HUD',
+      'When combo time expires, the COMBO text shatters into particles matching your active ball style; pause freezes the combo timer',
+      'Updated "How to Play" instructions with the combo rules',
+    ],
+  },
+  {
+    version: 'Update v3.2',
+    date: '30/12/2026',
     pl: [
       'Efektowne wybuchy kulek, inny efekt dla każdego stylu',
       'Intensywność zależna od długości łańcucha: fala uderzeniowa (4–5), błysk, wstrząs planszy i większy animowany napis z punktami (6+)',

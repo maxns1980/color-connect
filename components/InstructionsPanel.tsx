@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { BackgroundTheme } from '../lib/backgrounds';
+import { BackgroundTheme, SCENIC_BACKGROUNDS } from '../lib/backgrounds';
 import { getLeaderboardChromePalette } from '../lib/leaderboard';
 import { getSculptedButtonTokens } from '../lib/buttons';
 import TitleLogo from './TitleLogo';
@@ -15,6 +15,7 @@ interface InstructionsPanelProps {
   timeBonusInfo: string;
   scoringInfo: string;
   scoringExample: string;
+  comboInfo: string;
   colorBombTitle: string;
   colorBombDesc: string;
   universalBombTitle: string;
@@ -32,6 +33,7 @@ const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
   timeBonusInfo,
   scoringInfo,
   scoringExample,
+  comboInfo,
   colorBombTitle,
   colorBombDesc,
   universalBombTitle,
@@ -132,6 +134,25 @@ const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
     },
     {
       num: '04',
+      title: isPl ? 'Combo' : 'Combo',
+      highlight: true,
+      icon: (
+        <span
+          aria-hidden="true"
+          className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-black tracking-[0.06em] shrink-0"
+          style={{
+            color: chrome.scoreText.gold,
+            background: 'rgba(250, 204, 21, 0.14)',
+            border: `1px solid ${chrome.podiumBorder.gold}`,
+          }}
+        >
+          x2–x5
+        </span>
+      ),
+      body: <p>{comboInfo}</p>,
+    },
+    {
+      num: '05',
       title: colorBombTitle,
       highlight: true,
       icon: (
@@ -148,7 +169,7 @@ const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
       body: <p>{colorBombDesc}</p>,
     },
     {
-      num: '05',
+      num: '06',
       title: universalBombTitle,
       highlight: true,
       icon: (
@@ -160,6 +181,55 @@ const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
         />
       ),
       body: <p>{universalBombDesc}</p>,
+    },
+    {
+      num: '07',
+      title: isPl ? 'Odblokowywanie teł' : 'Unlockable Backgrounds',
+      highlight: true,
+      icon: (
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          className="w-4 h-4 shrink-0"
+          fill="none"
+          stroke={chrome.scoreText.gold}
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <rect x="4" y="11" width="16" height="10" rx="2" />
+          <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+        </svg>
+      ),
+      body: (
+        <>
+          <p className="mb-1.5">
+            {isPl
+              ? '6 podstawowych teł jest dostępnych od razu. Kolejne 6 szerokich teł odblokujesz osiągnięciami (postęp zapisuje się w przeglądarce):'
+              : '6 classic backgrounds are unlocked right away. Earn achievements to unlock 6 additional widescreen scenes (progress is saved locally):'}
+          </p>
+          <ul className="space-y-1 text-[13px] sm:text-sm">
+            {SCENIC_BACKGROUNDS.filter((bg) => bg.unlockRequirement).map((bg) => (
+              <li key={bg.id} className="flex items-start gap-2">
+                <span
+                  aria-hidden="true"
+                  className="text-[10px] leading-[1.35rem] shrink-0"
+                  style={{ color: chrome.scoreText.gold }}
+                >
+                  ◆
+                </span>
+                <span>
+                  <strong className="font-semibold">
+                    {isPl ? bg.labelPl : bg.labelEn}
+                  </strong>
+                  {' — '}
+                  {isPl ? bg.unlockRequirement!.labelPl : bg.unlockRequirement!.labelEn}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ),
     },
   ];
 

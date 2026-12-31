@@ -258,6 +258,79 @@
     .animate-boardShakeBombB {
       animation: boardShakeBombB 460ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
     }
+
+    @keyframes comboTextPulse {
+      0%, 100% {
+        transform: scale(0.97);
+        opacity: 0.26;
+      }
+      50% {
+        transform: scale(1.03);
+        opacity: 0.38;
+      }
+    }
+
+    @keyframes comboTextBumpA {
+      0% {
+        transform: scale(0.9);
+        opacity: 0.85;
+      }
+      35% {
+        transform: scale(1.18);
+        opacity: 0.88;
+      }
+      100% {
+        transform: scale(0.97);
+        opacity: 0.26;
+      }
+    }
+
+    @keyframes comboTextBumpB {
+      0% {
+        transform: scale(0.9);
+        opacity: 0.85;
+      }
+      35% {
+        transform: scale(1.18);
+        opacity: 0.88;
+      }
+      100% {
+        transform: scale(0.97);
+        opacity: 0.26;
+      }
+    }
+
+    @keyframes comboBarShrink {
+      0% {
+        transform: scaleX(1);
+      }
+      100% {
+        transform: scaleX(0);
+      }
+    }
+
+    .animate-comboTextPulse {
+      animation: comboTextPulse 1.15s ease-in-out infinite;
+    }
+
+    .animate-comboTextBumpA {
+      animation:
+        comboTextBumpA 340ms cubic-bezier(0.22, 1, 0.36, 1) 1,
+        comboTextPulse 1.15s ease-in-out 340ms infinite;
+    }
+
+    .animate-comboTextBumpB {
+      animation:
+        comboTextBumpB 340ms cubic-bezier(0.22, 1, 0.36, 1) 1,
+        comboTextPulse 1.15s ease-in-out 340ms infinite;
+    }
+
+    .animate-comboBarShrink {
+      animation-name: comboBarShrink;
+      animation-timing-function: linear;
+      animation-fill-mode: forwards;
+      transform-origin: left center;
+    }
   </style>
 </head>
 <body class="min-h-screen bg-slate-900">

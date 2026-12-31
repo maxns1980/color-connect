@@ -24,11 +24,16 @@ import {
   BACKGROUND_STORAGE_KEY,
   BackgroundPreference,
   BackgroundTheme,
+  BackgroundUnlockProgress,
   ScenicBackgroundId,
+  UNLOCKED_BACKGROUNDS_STORAGE_KEY,
+  evaluateBackgroundUnlocks,
   findBackgroundThemeById,
   findBackgroundThemeByUrl,
   getNextScenicBackgroundId,
+  isBackgroundUnlocked,
   parseStoredBackgroundPreference,
+  parseStoredUnlockedBackgrounds,
   pickRandomScenicTheme,
   resolveGameBackground,
   resolveMenuBackground,
@@ -74,10 +79,19 @@ import {
   updateDailyStreak,
 } from './lib/dailyChallenge';
 import {
+  ComboShatterEvent,
   ExplosionBurstBall,
   ExplosionBurstEvent,
   getBoardShakeTier,
 } from './lib/explosions';
+import {
+  ComboState,
+  advanceComboRemaining,
+  applyComboMatch,
+  createInitialComboState,
+  expireComboState,
+  getComboThemeColors,
+} from './lib/combo';
 import { BoardState, CellState, BallColor, SelectedBallEntity, Position, Ball, HighScoreEntry, BallStyle, ExplosionEffect, GridSizeOption } from './types';
 import { 
   BOARD_ROWS, BOARD_COLS, BALL_COLORS, MIN_MATCH_LENGTH, 
@@ -142,6 +156,10 @@ const allTranslations = {
   welcome_time_bonus_info: { en: "Connecting longer chains grants time bonuses: 4 balls = +2s, 5 = +4s, 6 = +6s, 7 = +8s, 8 = +10s, >8 = +12s.", pl: "Dłuższe łańcuchy dają bonusy czasowe: 4 kulki = +2s, 5 = +4s, 6 = +6s, 7 = +8s, 8 = +10s, >8 = +12s." },
   welcome_scoring_info: { en: "Points are awarded using the formula: (number of connected balls)² × 10.", pl: "Punkty są przyznawane według wzoru: (liczba połączonych kulek)² × 10." },
   welcome_scoring_example: { en: "For example, connecting 3 balls gives 3×3×10 = 90 points.", pl: "Na przykład, połączenie 3 kulek daje 3×3×10 = 90 punktów." },
+  welcome_combo_info: {
+    en: "Combo starts when you connect 3 or more balls (showing \"COMBO\"). Each next 3+ chain within 4 seconds raises the score multiplier up to x5 (COMBO x2, x3, x4, x5) and refreshes the 4-second timer. 2-ball connections do not count toward combo.",
+    pl: "Combo zaczyna się przy połączeniu 3 lub więcej kulek (napis „COMBO”). Kolejne połączenia 3+ kulek w ciągu 4 sekund podnoszą mnożnik punktów do x5 (COMBO x2, x3, x4, x5) i odświeżają zegar do pełnych 4 sekund. Połączenia 2 kulek nie liczą się do combo."
+  },
   welcome_powerup_color_bomb_title: { en: "Power-up: Color Bomb!", pl: "Ulepszenie: Bomba Kolorowa!" },
   welcome_powerup_color_bomb_desc: { en: "A special, visibly pulsating ball. If included in a match, it clears ALL other balls of ITS color from the board! Extra balls cleared by the bomb give bonus points. It will not destroy Universal Bombs.", pl: "Specjalna, widocznie pulsująca kulka. Jeśli jest częścią dopasowania, usuwa WSZYSTKIE inne kulki JEJ koloru z planszy! Dodatkowe kulki usunięte przez bombę dają punkty bonusowe. Nie niszczy Bomb Kulek." },
   welcome_powerup_universal_bomb_title: { en: "Power-up: Bomb Ball!", pl: "Ulepszenie: Bomba Kulka!" },
@@ -291,6 +309,53 @@ const App: React.FC = () => {
   const [musicVolume, setMusicVolume] = useState<number>(0.4); 
   const [showUpdatePopup, setShowUpdatePopup] = useState<boolean>(true);
 
+  const [unlockedBackgrounds, setUnlockedBackgrounds] = useState<ScenicBackgroundId[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const stored = parseStoredUnlockedBackgrounds(
+        window.localStorage.getItem(UNLOCKED_BACKGROUNDS_STORAGE_KEY)
+      );
+      return stored;
+    } catch {
+      return [];
+    }
+  });
+  const unlockedBackgroundsRef = useRef<ScenicBackgroundId[]>(unlockedBackgrounds);
+  useEffect(() => {
+    unlockedBackgroundsRef.current = unlockedBackgrounds;
+  }, [unlockedBackgrounds]);
+
+  const [unlockToastQueue, setUnlockToastQueue] = useState<ScenicBackgroundId[]>([]);
+  useEffect(() => {
+    if (unlockToastQueue.length === 0) return;
+    const timer = window.setTimeout(() => {
+      setUnlockToastQueue((prev) => prev.slice(1));
+    }, 4200);
+    return () => window.clearTimeout(timer);
+  }, [unlockToastQueue]);
+
+  const checkAndUnlockBackgrounds = useCallback(
+    (progress: BackgroundUnlockProgress, showToast = true) => {
+      const newlyUnlocked = evaluateBackgroundUnlocks(progress, unlockedBackgroundsRef.current);
+      if (newlyUnlocked.length === 0) return;
+      const nextUnlocked = [...unlockedBackgroundsRef.current, ...newlyUnlocked];
+      unlockedBackgroundsRef.current = nextUnlocked;
+      setUnlockedBackgrounds(nextUnlocked);
+      try {
+        window.localStorage.setItem(
+          UNLOCKED_BACKGROUNDS_STORAGE_KEY,
+          JSON.stringify(nextUnlocked)
+        );
+      } catch {
+        // Ignore storage quota or privacy-mode errors
+      }
+      if (showToast) {
+        setUnlockToastQueue((prev) => [...prev, ...newlyUnlocked]);
+      }
+    },
+    []
+  );
+
   const [backgroundPreference, setBackgroundPreference] = useState<BackgroundPreference>(() => {
     if (typeof window === 'undefined') return 'random';
     try {
@@ -299,12 +364,18 @@ const App: React.FC = () => {
       return 'random';
     }
   });
-  const [randomMenuBackgroundId] = useState<ScenicBackgroundId>(() => pickRandomScenicTheme().id);
+  const [randomMenuBackgroundId] = useState<ScenicBackgroundId>(
+    () => pickRandomScenicTheme(Math.random, unlockedBackgrounds).id
+  );
   const [gameAreaScale, setGameAreaScale] = useState<number>(1);
   const [gameBoardBackgroundUrl, setGameBoardBackgroundUrl] = useState<string | null>(null);
   const [gameBoardTheme, setGameBoardTheme] = useState<BackgroundTheme | null>(null);
 
-  const activeMenuTheme = resolveMenuBackground(backgroundPreference, randomMenuBackgroundId);
+  const activeMenuTheme = resolveMenuBackground(
+    backgroundPreference,
+    randomMenuBackgroundId,
+    unlockedBackgrounds
+  );
   
   const [gameStarted, setGameStarted] = useState<boolean>(false);
   const [gameMode, setGameMode] = useState<GameMode>('normal');
@@ -319,12 +390,22 @@ const App: React.FC = () => {
     }
   });
   const hasUpdatedStreakThisRoundRef = useRef<boolean>(false);
+
+  // Sync winter unlock silently if the player already reached a 3+ day streak before this update.
+  useEffect(() => {
+    if (dailyStreak.streak > 0) {
+      checkAndUnlockBackgrounds({ dailyStreak: dailyStreak.streak }, false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const [leaderboardTab, setLeaderboardTab] = useState<GameMode>('normal');
   const [pausePhase, setPausePhase] = useState<PausePhase>('playing');
   const [resumeCountdown, setResumeCountdown] = useState<number>(RESUME_COUNTDOWN_SECONDS);
   const [isGameOver, setIsGameOver] = useState<boolean>(false);
   const [gameOverAnimationPhase, setGameOverAnimationPhase] = useState<'initial' | 'score_tally' | 'final_screen'>('initial');
   const [score, setScore] = useState<number>(0);
+  const scoreRef = useRef<number>(0);
   const [timeLeft, setTimeLeft] = useState<number>(GAME_DURATION_SECONDS);
 
   const [highScores, setHighScores] = useState<HighScoreEntry[]>([]);
@@ -355,10 +436,19 @@ const App: React.FC = () => {
   const [activeExplosions, setActiveExplosions] = useState<ExplosionEffect[]>([]);
   const [activeSmallExplosions, setActiveSmallExplosions] = useState<ExplosionEffect[]>([]);
   const [burstEvents, setBurstEvents] = useState<ExplosionBurstEvent[]>([]);
+  const [comboShatterEvents, setComboShatterEvents] = useState<ComboShatterEvent[]>([]);
   const [burstResetToken, setBurstResetToken] = useState<number>(0);
   const [boardShake, setBoardShake] = useState<{ tier: 'none' | 'large' | 'bomb'; nonce: number }>({ tier: 'none', nonce: 0 });
   const boardShakeTimeoutRef = useRef<number | null>(null);
   const burstCleanupTimeoutsRef = useRef<number[]>([]);
+  const comboShatterTimeoutsRef = useRef<number[]>([]);
+  const [comboState, setComboState] = useState<ComboState>(() => createInitialComboState());
+  const comboStateRef = useRef<ComboState>(comboState);
+  comboStateRef.current = comboState;
+  const comboTimeoutRef = useRef<number | null>(null);
+  const comboStartedAtRef = useRef<number | null>(null);
+  const ballStyleRef = useRef<BallStyle>(ballStyle);
+  ballStyleRef.current = ballStyle;
   const [isBoardUpdating, setIsBoardUpdating] = useState<boolean>(false);
   const [isShuffling, setIsShuffling] = useState<boolean>(false);
   const shuffleTimeoutRef = useRef<number | null>(null);
@@ -768,8 +858,80 @@ const App: React.FC = () => {
       }
       burstCleanupTimeoutsRef.current.forEach((id) => window.clearTimeout(id));
       burstCleanupTimeoutsRef.current = [];
+      comboShatterTimeoutsRef.current.forEach((id) => window.clearTimeout(id));
+      comboShatterTimeoutsRef.current = [];
+      if (comboTimeoutRef.current !== null) {
+        window.clearTimeout(comboTimeoutRef.current);
+        comboTimeoutRef.current = null;
+      }
+      comboStartedAtRef.current = null;
     };
   }, []);
+
+  const isMainTimerActive = isTimerActive({ languageSelected, gameStarted, isGameOver, timeLeft, pausePhase });
+  const isComboTimerRunning =
+    comboState.count > 0 &&
+    comboState.remainingMs > 0 &&
+    !isShuffling &&
+    isMainTimerActive;
+
+  useEffect(() => {
+    if (!isComboTimerRunning) {
+      if (comboTimeoutRef.current !== null) {
+        window.clearTimeout(comboTimeoutRef.current);
+        comboTimeoutRef.current = null;
+      }
+      if (comboStartedAtRef.current !== null) {
+        const elapsed = performance.now() - comboStartedAtRef.current;
+        comboStartedAtRef.current = null;
+        if (comboStateRef.current.count > 0 && comboStateRef.current.remainingMs > 0) {
+          if (isGameOver || !gameStarted || timeLeft <= 0) {
+            setComboState((prev) => (prev.count > 0 ? expireComboState(prev) : prev));
+          } else {
+            setComboState((prev) => advanceComboRemaining(prev, elapsed));
+          }
+        }
+      }
+      return;
+    }
+
+    if (comboTimeoutRef.current !== null) {
+      window.clearTimeout(comboTimeoutRef.current);
+    }
+    const duration = Math.max(0, comboStateRef.current.remainingMs);
+    comboStartedAtRef.current = performance.now();
+    comboTimeoutRef.current = window.setTimeout(() => {
+      comboTimeoutRef.current = null;
+      comboStartedAtRef.current = null;
+      const current = comboStateRef.current;
+      if (current.count >= 1) {
+        const colors = getComboThemeColors(current.multiplier);
+        const shatterEvent: ComboShatterEvent = {
+          id: crypto.randomUUID(),
+          multiplier: current.multiplier,
+          ballStyle: ballStyleRef.current,
+          colors: colors.particles,
+          glowColor: colors.glow,
+        };
+        setComboShatterEvents((prev) => [...prev, shatterEvent]);
+        const cleanupId = window.setTimeout(() => {
+          setComboShatterEvents((prev) => prev.filter((evt) => evt.id !== shatterEvent.id));
+          comboShatterTimeoutsRef.current = comboShatterTimeoutsRef.current.filter((id) => id !== cleanupId);
+        }, 750);
+        comboShatterTimeoutsRef.current.push(cleanupId);
+      }
+      setComboState((prev) => expireComboState(prev));
+    }, duration);
+
+    return () => {
+      if (comboTimeoutRef.current !== null) {
+        window.clearTimeout(comboTimeoutRef.current);
+        comboTimeoutRef.current = null;
+      }
+    };
+  // Note: intentionally exclude timeLeft so 1s HUD ticks never reset the 4s combo timer.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isComboTimerRunning, comboState.deadlineVersion, isGameOver, gameStarted]);
 
   useEffect(() => {
     if (isShuffling || !isTimerActive({ languageSelected, gameStarted, isGameOver, timeLeft, pausePhase })) {
@@ -827,6 +989,7 @@ const App: React.FC = () => {
           } catch {
             // Ignore storage quota or privacy-mode errors
           }
+          checkAndUnlockBackgrounds({ dailyStreak: updated.streak });
           return updated;
         });
       }
@@ -1003,6 +1166,16 @@ const App: React.FC = () => {
     
     currentScoreGain += totalBonusPoints;
 
+    // Combo progression: only chains of 3+ balls start, increment, refresh, and multiply score.
+    const comboResult = applyComboMatch(comboStateRef.current, currentChainForLogic.length);
+    if (comboResult.triggeredOrRefreshed) {
+      comboStateRef.current = comboResult.nextState;
+      setComboState(comboResult.nextState);
+      if (comboResult.appliedMultiplier > 1) {
+        currentScoreGain *= comboResult.appliedMultiplier;
+      }
+    }
+
     activatedColorBombs.forEach(bombInChain => {
       uniqueBonusPositions.forEach(posStr => {
         const [r_ex, c_ex] = posStr.split('-').map(Number);
@@ -1079,7 +1252,14 @@ const App: React.FC = () => {
       else if (activatedUniversalBombs.length > 0) playSoundEffect('/sounds/bomb.mp3');
       else playSoundEffect('/sounds/match-success.mp3');
 
+      const nextRoundScore = scoreRef.current + currentScoreGain;
+      scoreRef.current = nextRoundScore;
       setScore(prev => prev + currentScoreGain);
+      checkAndUnlockBackgrounds({
+        roundScore: nextRoundScore,
+        chainLength: currentChainForLogic.length,
+        comboMultiplier: comboResult.triggeredOrRefreshed ? comboResult.nextState.multiplier : 1,
+      });
       let timeBonus = 0;
       const len = currentChainForLogic.length; 
       if (len === 4) timeBonus = 2;
@@ -1229,6 +1409,7 @@ const App: React.FC = () => {
     setResumeCountdown(RESUME_COUNTDOWN_SECONDS);
     setIsGameOver(false);
     setGameOverAnimationPhase('initial');
+    scoreRef.current = 0;
     setScore(0);
     setTimeLeft(GAME_DURATION_SECONDS);
     setBoard(createInitialBoard());
@@ -1244,6 +1425,16 @@ const App: React.FC = () => {
     setActiveExplosions([]); 
     setActiveSmallExplosions([]);
     setBurstEvents([]);
+    setComboShatterEvents([]);
+    setComboState(createInitialComboState());
+    comboStateRef.current = createInitialComboState();
+    if (comboTimeoutRef.current !== null) {
+      window.clearTimeout(comboTimeoutRef.current);
+      comboTimeoutRef.current = null;
+    }
+    comboStartedAtRef.current = null;
+    comboShatterTimeoutsRef.current.forEach((id) => window.clearTimeout(id));
+    comboShatterTimeoutsRef.current = [];
     setBurstResetToken((prev) => prev + 1);
     setBoardShake((prev) => ({ tier: 'none', nonce: prev.nonce }));
     if (boardShakeTimeoutRef.current !== null) {
@@ -1308,6 +1499,7 @@ const App: React.FC = () => {
     setResumeCountdown(RESUME_COUNTDOWN_SECONDS);
     setIsGameOver(false);
     setGameOverAnimationPhase('initial');
+    scoreRef.current = 0;
     setScore(0);
     setTimeLeft(GAME_DURATION_SECONDS);
     if (gameMode === 'daily') {
@@ -1330,6 +1522,16 @@ const App: React.FC = () => {
     setActiveExplosions([]);
     setActiveSmallExplosions([]);
     setBurstEvents([]);
+    setComboShatterEvents([]);
+    setComboState(createInitialComboState());
+    comboStateRef.current = createInitialComboState();
+    if (comboTimeoutRef.current !== null) {
+      window.clearTimeout(comboTimeoutRef.current);
+      comboTimeoutRef.current = null;
+    }
+    comboStartedAtRef.current = null;
+    comboShatterTimeoutsRef.current.forEach((id) => window.clearTimeout(id));
+    comboShatterTimeoutsRef.current = [];
     setBurstResetToken((prev) => prev + 1);
     setBoardShake((prev) => ({ tier: 'none', nonce: prev.nonce }));
     if (boardShakeTimeoutRef.current !== null) {
@@ -1343,7 +1545,12 @@ const App: React.FC = () => {
     setIsUniversalBombOnBoard(false);
     // Preserve current ball style, background, and music for instant restart.
     if (!gameBoardBackgroundUrl) {
-      const resolved = resolveGameBackground(backgroundPreference, ballStyle);
+      const resolved = resolveGameBackground(
+        backgroundPreference,
+        ballStyle,
+        Math.random,
+        unlockedBackgroundsRef.current
+      );
       setGameBoardBackgroundUrl(resolved.url);
       setGameBoardTheme(resolved.theme);
     }
@@ -1401,6 +1608,9 @@ const App: React.FC = () => {
   }, [languageSelected, gameStarted, isGameOver, timeLeft, pausePhase, handlePauseGame, handleRequestResume, handleQuickRestartPress]);
 
   const handleSelectBackgroundPreference = useCallback((next: BackgroundPreference) => {
+    if (next !== 'random' && !isBackgroundUnlocked(next, unlockedBackgroundsRef.current)) {
+      return;
+    }
     setBackgroundPreference(next);
     try {
       window.localStorage.setItem(BACKGROUND_STORAGE_KEY, next);
@@ -1410,7 +1620,11 @@ const App: React.FC = () => {
   }, []);
 
   const handleCycleGameBackground = useCallback(() => {
-    const nextId = getNextScenicBackgroundId(gameBoardBackgroundUrl, backgroundPreference);
+    const nextId = getNextScenicBackgroundId(
+      gameBoardBackgroundUrl,
+      backgroundPreference,
+      unlockedBackgroundsRef.current
+    );
     const nextTheme = findBackgroundThemeById(nextId);
     setGameBoardBackgroundUrl(nextTheme.url);
     setGameBoardTheme(nextTheme);
@@ -1422,7 +1636,12 @@ const App: React.FC = () => {
     setGameMode('normal');
     dailyRngRef.current = null;
     requestNewGameToken('normal');
-    const resolved = resolveGameBackground(backgroundPreference, ballStyle);
+    const resolved = resolveGameBackground(
+      backgroundPreference,
+      ballStyle,
+      Math.random,
+      unlockedBackgroundsRef.current
+    );
     setGameBoardBackgroundUrl(resolved.url);
     setGameBoardTheme(resolved.theme);
     setGameStarted(true);
@@ -1437,7 +1656,12 @@ const App: React.FC = () => {
     dailyRngRef.current = seededRng;
     setBoard(createSeededInitialBoard(seededRng));
     requestNewGameToken('daily');
-    const resolved = resolveGameBackground(backgroundPreference, ballStyle);
+    const resolved = resolveGameBackground(
+      backgroundPreference,
+      ballStyle,
+      Math.random,
+      unlockedBackgroundsRef.current
+    );
     setGameBoardBackgroundUrl(resolved.url);
     setGameBoardTheme(resolved.theme);
     setGameStarted(true);
@@ -1458,7 +1682,12 @@ const App: React.FC = () => {
       setLanguage('pl');
       setLanguageSelected(true);
       setShowUpdatePopup(false);
-      const resolved = resolveGameBackground(backgroundPreference, ballStyle);
+      const resolved = resolveGameBackground(
+        backgroundPreference,
+        ballStyle,
+        Math.random,
+        unlockedBackgroundsRef.current
+      );
       setGameBoardBackgroundUrl(resolved.url);
       setGameBoardTheme(resolved.theme);
       setGameStarted(true);
@@ -1498,6 +1727,12 @@ const App: React.FC = () => {
   const activeBackdropTheme = gameStarted ? (gameBoardTheme ?? findBackgroundThemeByUrl(gameBoardBackgroundUrl)) : activeMenuTheme;
   const isCustomThemedBallStyle = ballStyle === 'nintendo_png' || ballStyle === 'polityk_png' || ballStyle === 'flag2_png';
 
+  const activeUnlockToastTheme =
+    unlockToastQueue.length > 0 ? findBackgroundThemeById(unlockToastQueue[0]) : null;
+  const activeToastChrome = activeUnlockToastTheme
+    ? getLeaderboardChromePalette(activeUnlockToastTheme)
+    : null;
+
   const renderWithBackdrop = (content: React.ReactNode, variant: 'menu' | 'game' = 'menu') => (
     <div className="relative min-h-screen w-full isolate">
       <SceneBackdrop
@@ -1506,6 +1741,66 @@ const App: React.FC = () => {
         variant={variant}
       />
       <div className="relative z-10 min-h-screen w-full">{content}</div>
+      {activeUnlockToastTheme && activeToastChrome && (
+        <button
+          key={activeUnlockToastTheme.id}
+          type="button"
+          role="status"
+          aria-live="polite"
+          data-testid="background-unlock-toast"
+          onClick={() => setUnlockToastQueue((prev) => prev.slice(1))}
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-3 px-3.5 py-2.5 rounded-2xl backdrop-blur-md text-left max-w-[calc(100vw-2rem)] animate-fadeInScaleUp cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80"
+          style={{
+            background: activeToastChrome.panelBg,
+            border: `1px solid ${activeToastChrome.podiumBorder.gold}`,
+            boxShadow: '0 14px 36px rgba(0, 0, 0, 0.58), 0 0 22px rgba(244, 202, 115, 0.28)',
+            fontFamily: "'Outfit', sans-serif",
+          }}
+        >
+          <div
+            className="w-16 h-9 rounded-lg overflow-hidden shrink-0"
+            style={{
+              background: activeUnlockToastTheme.fallbackGradient,
+              border: `1px solid ${activeToastChrome.logo.rimColor}`,
+            }}
+          >
+            <img
+              src={activeUnlockToastTheme.url}
+              alt=""
+              className="w-full h-full object-cover"
+            />
+          </div>
+          <div className="min-w-0 pr-1">
+            <div
+              className="flex items-center gap-1.5 text-[11px] font-bold tracking-[0.08em] uppercase"
+              style={{ color: activeToastChrome.scoreText.gold }}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className="w-3.5 h-3.5 shrink-0"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="4" y="11" width="16" height="10" rx="2" />
+                <path d="M8 11V7a4 4 0 0 1 7.6-1.7" />
+              </svg>
+              <span>
+                {language === 'pl' ? 'Odblokowano nowe tło!' : 'New background unlocked!'}
+              </span>
+            </div>
+            <div
+              className="text-sm font-bold truncate leading-snug"
+              style={{ color: activeToastChrome.nameText }}
+            >
+              {language === 'pl' ? activeUnlockToastTheme.labelPl : activeUnlockToastTheme.labelEn}
+            </div>
+          </div>
+        </button>
+      )}
       <BuyMeACoffeeLink
         theme={activeBackdropTheme}
         language={language}
@@ -1640,6 +1935,7 @@ const App: React.FC = () => {
           language={language}
           preference={backgroundPreference}
           activeMenuTheme={activeMenuTheme}
+          unlockedBackgroundIds={unlockedBackgrounds}
           onSelect={handleSelectBackgroundPreference}
           onBack={() => setCurrentOptionsView('main')}
         />
@@ -1762,6 +2058,7 @@ const App: React.FC = () => {
         timeBonusInfo={t('welcome_time_bonus_info')}
         scoringInfo={t('welcome_scoring_info')}
         scoringExample={t('welcome_scoring_example')}
+        comboInfo={t('welcome_combo_info')}
         colorBombTitle={t('welcome_powerup_color_bomb_title')}
         colorBombDesc={t('welcome_powerup_color_bomb_desc')}
         universalBombTitle={t('welcome_powerup_universal_bomb_title')}
@@ -1969,6 +2266,8 @@ const App: React.FC = () => {
           pauseAriaLabel={t('game_pause_button_aria')}
           isPaused={pausePhase !== 'playing'}
           modeBadge={gameMode === 'daily' ? `${t('daily_challenge_hud_label')} · ${dailyChallengeDate}` : null}
+          comboState={comboState}
+          comboTimerPaused={pausePhase !== 'playing' || isShuffling}
         />
         <div
           className="relative"
@@ -2002,6 +2301,8 @@ const App: React.FC = () => {
               activeExplosions={activeExplosions} 
               activeSmallExplosions={activeSmallExplosions}
               burstEvents={burstEvents}
+              comboShatterEvents={comboShatterEvents}
+              comboState={comboState}
               burstResetToken={burstResetToken}
               boardShake={boardShake}
               onBallMouseDown={handleBallMouseDown} 

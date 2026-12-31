@@ -6,7 +6,8 @@ import ExplosionCanvas from './ExplosionCanvas';
 import { BOARD_ROWS, BOARD_COLS, TAILWIND_STROKE_COLORS, MIN_MATCH_LENGTH, EXPLOSION_ANIMATION_DURATION_MS, SMALL_EXPLOSION_ANIMATION_DURATION_MS } from '../constants';
 import { BackgroundTheme, getBackgroundFrameStyle } from '../lib/backgrounds';
 import { getLeaderboardChromePalette } from '../lib/leaderboard';
-import { ExplosionBurstEvent } from '../lib/explosions';
+import { ComboShatterEvent, ExplosionBurstEvent } from '../lib/explosions';
+import { ComboState, getComboDisplayText, getComboThemeColors, isComboOverlayVisible } from '../lib/combo';
 
 interface GameBoardProps {
   board: BoardState;
@@ -17,6 +18,8 @@ interface GameBoardProps {
   activeExplosions: ExplosionEffect[];
   activeSmallExplosions: ExplosionEffect[];
   burstEvents?: ExplosionBurstEvent[];
+  comboShatterEvents?: ComboShatterEvent[];
+  comboState?: ComboState;
   burstResetToken?: number;
   boardShake?: { tier: 'none' | 'large' | 'bomb'; nonce: number };
   onBallMouseDown: (e: React.MouseEvent | React.TouchEvent, row: number, col: number, ball: Ball) => void;
@@ -41,6 +44,8 @@ const GameBoard: React.FC<GameBoardProps> = ({
   activeExplosions,
   activeSmallExplosions,
   burstEvents = [],
+  comboShatterEvents = [],
+  comboState,
   burstResetToken = 0,
   boardShake = { tier: 'none', nonce: 0 },
   onBallMouseDown,
@@ -74,6 +79,14 @@ const GameBoard: React.FC<GameBoardProps> = ({
       : boardShake.tier === 'large'
         ? (boardShake.nonce % 2 === 0 ? 'animate-boardShakeLargeA' : 'animate-boardShakeLargeB')
         : '';
+
+  const showComboOverlay = comboState ? isComboOverlayVisible(comboState) : false;
+  const comboColors = getComboThemeColors(comboState?.multiplier ?? 1);
+  const comboBumpClass =
+    comboState && comboState.bumpNonce > 0
+      ? (comboState.bumpNonce % 2 === 0 ? 'animate-comboTextBumpA' : 'animate-comboTextBumpB')
+      : '';
+  const comboFontSizePx = Math.round(svgWidth * 0.165);
 
   return (
     <div
@@ -223,8 +236,39 @@ const GameBoard: React.FC<GameBoardProps> = ({
           } as React.CSSProperties}
         />
       ))}
+      {showComboOverlay && comboState && (
+        <div
+          data-testid="combo-overlay"
+          aria-hidden="true"
+          className="pointer-events-none select-none absolute top-2 left-2 z-20 flex items-center justify-center overflow-hidden rounded-[14px]"
+          style={{ width: `${svgWidth}px`, height: `${svgHeight}px` }}
+        >
+          <div
+            className="flex items-center justify-center whitespace-nowrap"
+            style={{ transform: 'rotate(-18deg)', width: '124%' }}
+          >
+            <span
+              key={`combo-bump-${comboState.bumpNonce}`}
+              className={`inline-block font-black uppercase tracking-[0.06em] leading-none ${
+                comboBumpClass || 'animate-comboTextPulse'
+              }`}
+              style={{
+                fontFamily: "'Outfit', sans-serif",
+                fontSize: `${comboFontSizePx}px`,
+                color: comboColors.text,
+                WebkitTextStroke: `2.5px ${comboColors.stroke}`,
+                textShadow: `0 0 22px ${comboColors.glow}, 0 2px 10px rgba(0, 0, 0, 0.55)`,
+                willChange: 'transform, opacity',
+              }}
+            >
+              {getComboDisplayText(comboState)}
+            </span>
+          </div>
+        </div>
+      )}
       <ExplosionCanvas
         burstEvents={burstEvents}
+        comboShatterEvents={comboShatterEvents}
         effectiveCellSize={effectiveCellSize}
         resetToken={burstResetToken}
       />

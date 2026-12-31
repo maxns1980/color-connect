@@ -2,6 +2,12 @@ import React from 'react';
 import { BackgroundTheme } from '../lib/backgrounds';
 import { formatLeaderboardScore, getLeaderboardChromePalette } from '../lib/leaderboard';
 import { getSculptedButtonTokens } from '../lib/buttons';
+import {
+  COMBO_DURATION_MS,
+  ComboState,
+  getComboThemeColors,
+  isComboBarVisible,
+} from '../lib/combo';
 
 interface GameHudProps {
   theme: BackgroundTheme | null;
@@ -18,6 +24,8 @@ interface GameHudProps {
   pauseAriaLabel?: string;
   isPaused?: boolean;
   modeBadge?: string | null;
+  comboState?: ComboState;
+  comboTimerPaused?: boolean;
 }
 
 const GameHud: React.FC<GameHudProps> = ({
@@ -35,9 +43,13 @@ const GameHud: React.FC<GameHudProps> = ({
   pauseAriaLabel,
   isPaused = false,
   modeBadge = null,
+  comboState,
+  comboTimerPaused = false,
 }) => {
   const chrome = getLeaderboardChromePalette(theme);
   const surfaceTokens = getSculptedButtonTokens('secondary', theme, false);
+  const showComboBar = comboState ? isComboBarVisible(comboState) : false;
+  const comboColors = getComboThemeColors(comboState?.multiplier ?? 1);
 
   return (
     <div
@@ -183,8 +195,44 @@ const GameHud: React.FC<GameHudProps> = ({
         </div>
       </div>
 
+      {/* Fixed-height combo timer bar directly beneath HUD (0 layout shift) */}
+      <div
+        className="w-full h-2.5 mt-1 flex items-center gap-2 px-1"
+        aria-hidden={!showComboBar}
+      >
+        {showComboBar && comboState && (
+          <>
+            <span
+              data-testid="combo-hud-badge"
+              className="text-[10px] font-black uppercase tracking-[0.08em] leading-none shrink-0 tabular-nums drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]"
+              style={{ color: comboColors.text }}
+            >
+              {comboState.multiplier >= 2 ? `COMBO x${comboState.multiplier}` : 'COMBO'}
+            </span>
+            <div
+              className="relative flex-1 h-1.5 rounded-full overflow-hidden"
+              style={{
+                background: 'rgba(15, 23, 42, 0.72)',
+                border: '1px solid rgba(255, 255, 255, 0.14)',
+              }}
+            >
+              <div
+                key={comboState.deadlineVersion}
+                data-testid="combo-timer-bar"
+                className="h-full w-full rounded-full animate-comboBarShrink"
+                style={{
+                  background: `linear-gradient(90deg, ${comboColors.barStart} 0%, ${comboColors.barEnd} 100%)`,
+                  animationDuration: `${COMBO_DURATION_MS}ms`,
+                  animationPlayState: comboTimerPaused ? 'paused' : 'running',
+                }}
+              />
+            </div>
+          </>
+        )}
+      </div>
+
       {/* Live rank status slot with fixed height so board never shifts on first score */}
-      <div className="h-5 mt-1 flex items-center justify-center" role="status">
+      <div className="h-5 mt-0.5 flex items-center justify-center" role="status">
         {rankDisplay && (
           <div className="inline-flex items-center gap-1.5">
             <span

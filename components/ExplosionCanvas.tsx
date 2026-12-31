@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { BOARD_COLS, BOARD_ROWS } from '../constants';
 import {
+  ComboShatterEvent,
   EXPLOSION_CANVAS_BLEED_PX,
   ExplosionBurstEvent,
   FlashEffect,
@@ -8,10 +9,12 @@ import {
   ScorePopup,
   Shockwave,
   createBurstEffect,
+  createComboShatterEffect,
 } from '../lib/explosions';
 
 interface ExplosionCanvasProps {
   burstEvents: ExplosionBurstEvent[];
+  comboShatterEvents?: ComboShatterEvent[];
   effectiveCellSize: number;
   resetToken?: number;
 }
@@ -376,6 +379,7 @@ function drawScorePopup(ctx: CanvasRenderingContext2D, pop: ScorePopup, t: numbe
 
 const ExplosionCanvas: React.FC<ExplosionCanvasProps> = ({
   burstEvents,
+  comboShatterEvents = [],
   effectiveCellSize,
   resetToken = 0,
 }) => {
@@ -385,6 +389,7 @@ const ExplosionCanvas: React.FC<ExplosionCanvasProps> = ({
   const flashesRef = useRef<FlashEffect[]>([]);
   const popupsRef = useRef<ScorePopup[]>([]);
   const seenEventIdsRef = useRef<Set<string>>(new Set());
+  const seenShatterIdsRef = useRef<Set<string>>(new Set());
   const rafIdRef = useRef<number | null>(null);
   const lastFrameTimeRef = useRef<number>(0);
 
@@ -524,6 +529,7 @@ const ExplosionCanvas: React.FC<ExplosionCanvasProps> = ({
     flashesRef.current = [];
     popupsRef.current = [];
     seenEventIdsRef.current.clear();
+    seenShatterIdsRef.current.clear();
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (ctx) {
@@ -563,6 +569,34 @@ const ExplosionCanvas: React.FC<ExplosionCanvasProps> = ({
       rafIdRef.current = requestAnimationFrame(renderFrame);
     }
   }, [burstEvents, effectiveCellSize]);
+
+  // Spawn combo shatter bursts reusing the exact same canvas particle loop
+  useEffect(() => {
+    let addedAny = false;
+    for (const evt of comboShatterEvents) {
+      if (seenShatterIdsRef.current.has(evt.id)) continue;
+      seenShatterIdsRef.current.add(evt.id);
+
+      const generated = createComboShatterEffect(evt, effectiveCellSize, EXPLOSION_CANVAS_BLEED_PX);
+      particlesRef.current.push(...generated.particles);
+      shockwavesRef.current.push(...generated.shockwaves);
+      addedAny = true;
+    }
+
+    if (seenShatterIdsRef.current.size > 30) {
+      const liveIds = new Set(comboShatterEvents.map((e) => e.id));
+      for (const id of seenShatterIdsRef.current) {
+        if (!liveIds.has(id)) {
+          seenShatterIdsRef.current.delete(id);
+        }
+      }
+    }
+
+    if (addedAny && rafIdRef.current === null) {
+      lastFrameTimeRef.current = 0;
+      rafIdRef.current = requestAnimationFrame(renderFrame);
+    }
+  }, [comboShatterEvents, effectiveCellSize]);
 
   // Cleanup animation frame on unmount
   useEffect(() => {

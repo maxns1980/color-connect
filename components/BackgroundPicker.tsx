@@ -1,5 +1,12 @@
 import React, { useId, useState } from 'react';
-import { SCENIC_BACKGROUNDS, BackgroundPreference, BackgroundTheme } from '../lib/backgrounds';
+import {
+  SCENIC_BACKGROUNDS,
+  BackgroundPreference,
+  BackgroundTheme,
+  ScenicBackgroundId,
+  getUnlockedScenicBackgrounds,
+  isBackgroundUnlocked,
+} from '../lib/backgrounds';
 import { getLeaderboardChromePalette } from '../lib/leaderboard';
 import { getSculptedButtonTokens } from '../lib/buttons';
 import TitleLogo from './TitleLogo';
@@ -10,6 +17,7 @@ interface BackgroundPickerProps {
   language: 'en' | 'pl';
   preference: BackgroundPreference;
   activeMenuTheme: BackgroundTheme;
+  unlockedBackgroundIds: readonly ScenicBackgroundId[];
   onSelect: (next: BackgroundPreference) => void;
   onBack: () => void;
 }
@@ -18,6 +26,7 @@ const BackgroundPicker: React.FC<BackgroundPickerProps> = ({
   language,
   preference,
   activeMenuTheme,
+  unlockedBackgroundIds,
   onSelect,
   onBack,
 }) => {
@@ -25,6 +34,10 @@ const BackgroundPicker: React.FC<BackgroundPickerProps> = ({
   const uid = useId().replace(/:/g, '');
   const isPl = language === 'pl';
   const chrome = getLeaderboardChromePalette(activeMenuTheme);
+
+  const unlockedThemes = getUnlockedScenicBackgrounds(unlockedBackgroundIds);
+  const collageGridClass =
+    unlockedThemes.length <= 6 ? 'grid-cols-3 grid-rows-2' : 'grid-cols-4 grid-rows-3';
 
   const isRandom = preference === 'random';
   const randomTokens = getSculptedButtonTokens('secondary', activeMenuTheme, isRandom);
@@ -117,11 +130,11 @@ const BackgroundPicker: React.FC<BackgroundPickerProps> = ({
 
               <div className="relative z-10 flex items-center gap-3">
                 <div
-                  className="w-16 h-10 sm:w-20 sm:h-11 rounded-lg overflow-hidden grid grid-cols-3 grid-rows-2 shrink-0"
+                  className={`w-16 h-10 sm:w-20 sm:h-11 rounded-lg overflow-hidden grid ${collageGridClass} shrink-0`}
                   style={{ border: `1px solid ${chrome.logo.rimColor}` }}
                   aria-hidden="true"
                 >
-                  {SCENIC_BACKGROUNDS.map((bg) => (
+                  {unlockedThemes.map((bg) => (
                     <div
                       key={bg.id}
                       className="w-full h-full overflow-hidden"
@@ -153,8 +166,8 @@ const BackgroundPicker: React.FC<BackgroundPickerProps> = ({
                     style={{ color: chrome.nameText, opacity: 0.76 }}
                   >
                     {isPl
-                      ? 'Automatycznie wybiera jedno z 6 ilustrowanych teł.'
-                      : 'Automatically cycles through all 6 illustrated scenes.'}
+                      ? `Losuje jedno z ${unlockedThemes.length}/${SCENIC_BACKGROUNDS.length} odblokowanych teł.`
+                      : `Randomly cycles through ${unlockedThemes.length}/${SCENIC_BACKGROUNDS.length} unlocked scenes.`}
                   </div>
                 </div>
               </div>
@@ -181,25 +194,41 @@ const BackgroundPicker: React.FC<BackgroundPickerProps> = ({
             {/* Balanced 3x2 gallery on desktop (2x3 on tablet, 1x6 on mobile) */}
             <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {SCENIC_BACKGROUNDS.map((bg) => {
-                const isSelected = preference === bg.id;
-                const isCurrentPreview = activeMenuTheme.id === bg.id && isRandom;
+                const isLocked = !isBackgroundUnlocked(bg, unlockedBackgroundIds);
+                const isSelected = !isLocked && preference === bg.id;
+                const isCurrentPreview = !isLocked && activeMenuTheme.id === bg.id && isRandom;
                 const cardTokens = getSculptedButtonTokens('secondary', activeMenuTheme, isSelected);
+                const reqText = bg.unlockRequirement
+                  ? isPl
+                    ? bg.unlockRequirement.labelPl
+                    : bg.unlockRequirement.labelEn
+                  : null;
 
                 return (
                   <button
                     key={bg.id}
                     type="button"
-                    onClick={() => onSelect(bg.id)}
-                    aria-pressed={isSelected}
-                    className="group relative flex flex-col text-left rounded-xl overflow-hidden transition-all duration-150 hover:brightness-110 hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80 cursor-pointer"
+                    disabled={isLocked}
+                    aria-disabled={isLocked}
+                    aria-pressed={isLocked ? undefined : isSelected}
+                    onClick={() => {
+                      if (!isLocked) onSelect(bg.id);
+                    }}
+                    className={`group relative flex flex-col text-left rounded-xl overflow-hidden transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80 ${
+                      isLocked
+                        ? 'cursor-not-allowed opacity-90'
+                        : 'hover:brightness-110 hover:-translate-y-0.5 active:translate-y-0 cursor-pointer'
+                    }`}
                     style={{
                       background: isSelected ? chrome.podiumRowBg.gold : cardTokens.background,
                       border: `1px solid ${
                         isSelected
                           ? chrome.podiumBorder.gold
-                          : isCurrentPreview
-                            ? chrome.logo.rimColor
-                            : cardTokens.borderColor
+                          : isLocked
+                            ? 'rgba(255, 253, 246, 0.14)'
+                            : isCurrentPreview
+                              ? chrome.logo.rimColor
+                              : cardTokens.borderColor
                       }`,
                       boxShadow: cardTokens.boxShadow,
                     }}
@@ -219,10 +248,44 @@ const BackgroundPicker: React.FC<BackgroundPickerProps> = ({
                           onError={() =>
                             setFailedIds((prev) => ({ ...prev, [bg.id]: true }))
                           }
-                          className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+                          className={`w-full h-full object-cover object-center transition-transform duration-300 ${
+                            isLocked
+                              ? 'grayscale-[0.6] brightness-[0.45] scale-[1.01]'
+                              : 'group-hover:scale-105'
+                          }`}
                         />
                       )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" />
+                      <div
+                        className={`absolute inset-0 ${
+                          isLocked
+                            ? 'bg-gradient-to-t from-black/75 via-black/45 to-black/35 flex items-center justify-center'
+                            : 'bg-gradient-to-t from-black/55 via-transparent to-transparent'
+                        }`}
+                      >
+                        {isLocked && (
+                          <div
+                            className="w-11 h-11 rounded-full flex items-center justify-center backdrop-blur-sm shadow-[0_6px_20px_rgba(0,0,0,0.65)]"
+                            style={{
+                              background: 'rgba(10, 14, 26, 0.78)',
+                              border: `1px solid ${chrome.logo.rimColor}`,
+                            }}
+                            aria-hidden="true"
+                          >
+                            <svg
+                              viewBox="0 0 24 24"
+                              className="w-5 h-5"
+                              fill="none"
+                              stroke={chrome.scoreText.gold}
+                              strokeWidth="2.1"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            >
+                              <rect x="4" y="11" width="16" height="10" rx="2" />
+                              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                            </svg>
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     <div className="relative flex-1 flex flex-col justify-between px-3 py-2.5">
@@ -231,11 +294,23 @@ const BackgroundPicker: React.FC<BackgroundPickerProps> = ({
                           <span
                             className="font-bold text-[14px] sm:text-[15px] leading-snug tracking-[0.01em] truncate"
                             style={{
-                              color: isSelected ? chrome.scoreText.gold : chrome.nameText,
+                              color: isSelected
+                                ? chrome.scoreText.gold
+                                : isLocked
+                                  ? 'rgba(255, 253, 246, 0.82)'
+                                  : chrome.nameText,
                             }}
                           >
                             {isPl ? bg.labelPl : bg.labelEn}
                           </span>
+                          {isLocked && (
+                            <span
+                              className="text-[11px] font-bold tracking-[0.03em] whitespace-nowrap shrink-0"
+                              style={{ color: chrome.logo.accentMid, opacity: 0.9 }}
+                            >
+                              {isPl ? 'Zablokowane' : 'Locked'}
+                            </span>
+                          )}
                           {isSelected && (
                             <span
                               className="text-xs font-bold tracking-[0.03em] whitespace-nowrap shrink-0"
@@ -255,9 +330,12 @@ const BackgroundPicker: React.FC<BackgroundPickerProps> = ({
                         </div>
                         <p
                           className="mt-0.5 text-[11.5px] sm:text-xs leading-snug line-clamp-2"
-                          style={{ color: chrome.nameText, opacity: 0.76 }}
+                          style={{
+                            color: isLocked ? chrome.scoreText.gold : chrome.nameText,
+                            opacity: isLocked ? 0.92 : 0.76,
+                          }}
                         >
-                          {isPl ? bg.descPl : bg.descEn}
+                          {isLocked && reqText ? reqText : isPl ? bg.descPl : bg.descEn}
                         </p>
                       </div>
                     </div>
@@ -266,7 +344,11 @@ const BackgroundPicker: React.FC<BackgroundPickerProps> = ({
                     <span
                       aria-hidden="true"
                       className={`pointer-events-none absolute inset-x-5 bottom-0 h-px transition-opacity duration-150 ${
-                        isSelected ? 'opacity-90' : 'opacity-45 group-hover:opacity-85'
+                        isSelected
+                          ? 'opacity-90'
+                          : isLocked
+                            ? 'opacity-20'
+                            : 'opacity-45 group-hover:opacity-85'
                       }`}
                       style={{
                         background: `linear-gradient(90deg, transparent 0%, ${cardTokens.accentLeft} 25%, ${cardTokens.accentMid} 50%, ${cardTokens.accentRight} 75%, transparent 100%)`,

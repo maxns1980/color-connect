@@ -608,3 +608,92 @@ export function createBurstEffect(
 
   return { particles, shockwaves, flashes, scorePopup };
 }
+
+export interface ComboShatterEvent {
+  id: string;
+  multiplier: number;
+  ballStyle: BallStyle;
+  colors: string[];
+  glowColor: string;
+}
+
+/**
+ * Generates a burst of particles along the diagonal "-18deg" band of the COMBO banner
+ * so expiring combos visibly shatter into the active ball style's v3.2 particles.
+ */
+export function createComboShatterEffect(
+  event: ComboShatterEvent,
+  effectiveCellSize: number,
+  bleedPx: number = EXPLOSION_CANVAS_BLEED_PX,
+  rng: () => number = Math.random
+): { particles: Particle[]; shockwaves: Shockwave[] } {
+  const boardWidth = BOARD_COLS * effectiveCellSize;
+  const boardHeight = BOARD_ROWS * effectiveCellSize;
+  const centerX = bleedPx + boardWidth / 2;
+  const centerY = bleedPx + boardHeight / 2;
+  const cellScale = effectiveCellSize / 60;
+  const styleKind = getExplosionStyleKind(event.ballStyle);
+  const profile = getPhysicsProfile(styleKind, 1.05 * (0.82 + 0.18 * cellScale));
+
+  const angleRad = (-18 * Math.PI) / 180;
+  const cosA = Math.cos(angleRad);
+  const sinA = Math.sin(angleRad);
+  const spanHalf = boardWidth * 0.4;
+  const thicknessHalf = effectiveCellSize * 0.45;
+  const particleCount = Math.min(48, 28 + Math.max(0, event.multiplier - 2) * 6);
+  const palette = event.colors.length > 0 ? event.colors : ['#FEF08A', '#FACC15', '#FFFFFF'];
+
+  const particles: Particle[] = [];
+  for (let i = 0; i < particleCount; i++) {
+    const along = randomBetween(rng, -spanHalf, spanHalf);
+    const across = randomBetween(rng, -thicknessHalf, thicknessHalf);
+    const x = centerX + along * cosA - across * sinA;
+    const y = centerY + along * sinA + across * cosA;
+    const outAngle = Math.atan2(y - centerY, x - centerX) + randomBetween(rng, -0.55, 0.55);
+    const speed = randomBetween(rng, profile.speedMin * 0.75, profile.speedMax * 0.95);
+    const color = palette[i % palette.length];
+
+    particles.push({
+      x,
+      y,
+      vx: Math.cos(outAngle) * speed,
+      vy: Math.sin(outAngle) * speed - randomBetween(rng, 25, 70),
+      gravity: profile.gravity * 0.85,
+      drag: profile.drag,
+      size: randomBetween(rng, 4.5, 10.5) * (0.86 + 0.16 * cellScale),
+      angle: styleKind === 'neon_spark' ? outAngle : randomBetween(rng, 0, Math.PI * 2),
+      angularVelocity:
+        styleKind === 'bubble'
+          ? randomBetween(rng, -2.5, 2.5)
+          : randomBetween(rng, -11, 11),
+      life: 0,
+      maxLife: randomBetween(rng, 0.44, 0.59),
+      color,
+      strokeColor: styleKind === 'pixel' ? '#09090B' : '#FFFFFF',
+      highlightColor: '#FFFFFF',
+      kind: styleKind,
+      wobblePhase: randomBetween(rng, 0, Math.PI * 2),
+      wobbleSpeed: randomBetween(rng, 10, 18),
+      alignToVelocity: styleKind === 'neon_spark' || styleKind === 'droplet',
+      isBrightCore: styleKind === 'crystal' && i % 4 === 0,
+    });
+  }
+
+  const shockwaves: Shockwave[] = [
+    {
+      x: centerX,
+      y: centerY,
+      startRadius: effectiveCellSize * 0.4,
+      endRadius: boardWidth * 0.62,
+      lineWidth: 4.5 * cellScale,
+      life: 0,
+      maxLife: 0.42,
+      color: event.glowColor,
+      secondaryColor: '#FFFFFF',
+      isFullBoard: false,
+    },
+  ];
+
+  return { particles, shockwaves };
+}
+
