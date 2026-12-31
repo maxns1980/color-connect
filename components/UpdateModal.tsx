@@ -22,6 +22,8 @@ const UPDATE_RELEASES: readonly UpdateRelease[] = [
       'Limit mnożnika COMBO podniesiony z x5 do x6',
       'Dopasowane efekty wybuchów dla każdego nowego stylu: futro i łapy/kości (Wilczki), gwiazdy i pierścienie (Planety), mini owoce, sok i liście (Owoce), mini czaszki, kości i zielony dym (Czaszki)',
       'Poprawiono trwałość odblokowań i znikanie kłódki po spełnieniu warunku (localStorage) oraz zaktualizowano „Jak grać”',
+      'Drobne zmiany wizualne',
+      'Dodany tryb VR wersja testowa',
     ],
     en: [
       '4 new unlockable ball styles (in Ball Styles): Wolves, Planets, Fruits, and Skulls',
@@ -29,6 +31,8 @@ const UPDATE_RELEASES: readonly UpdateRelease[] = [
       'COMBO multiplier cap raised from x5 to x6',
       'Custom explosion effects for every new style: fur, paws & bones (Wolves), stars & rings (Planets), mini fruits, juice & leaves (Fruits), mini skulls, bones & green smoke (Skulls)',
       'Fixed unlock persistence and padlock removal after meeting requirements (localStorage) and updated "How to Play"',
+      'Minor visual enhancements',
+      'Added test VR mode',
     ],
   },
   {

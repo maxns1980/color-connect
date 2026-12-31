@@ -92,6 +92,7 @@ import {
   parseDailyStreak,
   updateDailyStreak,
 } from './lib/dailyChallenge';
+import { formatLocalDateDDMMYYYY } from './lib/dateFormat';
 import {
   ComboShatterEvent,
   ExplosionBurstBall,
@@ -2341,8 +2342,9 @@ const App: React.FC = () => {
 
   if (showFullLeaderboardPage) {
     const isDailyTab = leaderboardTab === 'daily';
+    const formattedUiDate = formatLocalDateDDMMYYYY(todayUtcForUi);
     const fullTitle = isDailyTab
-      ? `${t('daily_leaderboard_title')} · ${todayUtcForUi}`
+      ? `${t('daily_leaderboard_title')} · ${formattedUiDate}`
       : t('full_leaderboard_page_title');
     return renderWithBackdrop(
       <div className="flex flex-col items-center justify-center min-h-screen text-white px-4 py-4 sm:py-5">
@@ -2351,7 +2353,7 @@ const App: React.FC = () => {
             theme={activeMenuTheme}
             variant="hero"
             titleText={isDailyTab ? t('daily_leaderboard_title') : 'Top 10'}
-            subtitleText={isDailyTab ? todayUtcForUi : (language === 'pl' ? 'Wyników' : 'High Scores')}
+            subtitleText={isDailyTab ? formattedUiDate : (language === 'pl' ? 'Wyników' : 'High Scores')}
             ariaLabel={fullTitle}
             className="max-w-[300px] sm:max-w-[390px]"
           />
@@ -2363,6 +2365,7 @@ const App: React.FC = () => {
           language={language}
           variant="full"
           title={fullTitle}
+          isDaily={isDailyTab}
           isLoading={isDailyTab ? isLoadingDailyScores : isLoadingScores}
           errorMessage={(isDailyTab ? dailyScoresError : scoresError) ? t('api_error_load_scores') : null}
           loadingText={t('api_loading_scores')}
@@ -2642,9 +2645,10 @@ const App: React.FC = () => {
 
   if (!gameStarted) { 
     const isDailyTab = leaderboardTab === 'daily';
+    const formattedUiDate = formatLocalDateDDMMYYYY(todayUtcForUi);
     const compactEntries = (isDailyTab ? dailyHighScores : highScores).slice(0, TOP_SCORES_TO_DISPLAY);
     const compactTitle = isDailyTab
-      ? `${t('daily_leaderboard_title')} · ${todayUtcForUi}`
+      ? `${t('daily_leaderboard_title')} · ${formattedUiDate}`
       : t('welcome_top_scores_title');
 
     return renderWithBackdrop(

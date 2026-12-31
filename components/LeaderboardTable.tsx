@@ -19,6 +19,7 @@ interface LeaderboardTableProps {
   errorMessage?: string | null;
   loadingText?: string;
   emptyText?: string;
+  isDaily?: boolean;
   className?: string;
 }
 
@@ -110,6 +111,7 @@ const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
   errorMessage = null,
   loadingText = language === 'pl' ? 'Ładowanie wyników...' : 'Loading scores...',
   emptyText = language === 'pl' ? 'Brak najlepszych wyników. Bądź pierwszy!' : 'No high scores yet. Be the first!',
+  isDaily = false,
   className = '',
 }) => {
   const uid = useId().replace(/:/g, '');
@@ -196,65 +198,81 @@ const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
           </div>
         )}
 
-        {visibleEntries.length === 0 ? (
+        {visibleEntries.length === 0 && !isLoading && !errorMessage ? (
           <div
             className={`relative ${
-              isCompact ? 'h-[144px] flex items-center justify-center px-2 overflow-hidden' : 'py-8'
-            } text-center text-sm sm:text-base font-medium`}
+              isCompact ? 'h-[144px]' : 'h-[520px]'
+            } flex items-center justify-center px-2 text-center text-sm sm:text-base font-medium`}
+            style={{ color: chrome.dateText }}
+          >
+            <span>{emptyText}</span>
+          </div>
+        ) : isLoading || errorMessage ? (
+          <div
+            className={`relative ${
+              isCompact ? 'h-[144px]' : 'h-[520px]'
+            } flex items-center justify-center px-2 text-center text-sm sm:text-base font-medium`}
             style={{ color: errorMessage ? '#FDA4AF' : chrome.dateText }}
           >
-            <span className={isCompact ? 'line-clamp-3' : undefined}>
-              {isLoading ? loadingText : errorMessage ? errorMessage : emptyText}
-            </span>
+            <span>{isLoading ? loadingText : errorMessage}</span>
           </div>
         ) : (
-          <ol className={`relative ${isCompact ? 'h-[144px] flex flex-col gap-1.5' : 'space-y-1'}`}>
-            {visibleEntries.map((entry, index) => {
+          <ol className={`relative ${isCompact ? 'h-[144px] flex flex-col gap-1.5' : 'h-[520px] flex flex-col justify-between'}`}>
+            {Array.from({ length: isCompact ? 3 : 10 }).map((_, index) => {
+              const entry = visibleEntries[index];
               const rank = index + 1;
               const tier = getRankTier(rank);
               const isPodium = tier !== 'standard';
-              const showBottomDivider = !isCompact && !isPodium && index < visibleEntries.length - 1;
-              const formattedScore = formatLeaderboardScore(entry.score, language);
+              const formattedScore = entry ? formatLeaderboardScore(entry.score, language) : '';
 
               return (
                 <li
-                  key={`${rank}-${entry.name}-${entry.score}-${entry.date}`}
-                  className={`relative ${isCompact ? 'h-[44px] shrink-0' : ''} ${!isCompact && rank === 3 && visibleEntries.length > 3 ? 'mb-1.5' : ''}`}
+                  key={`row-${rank}`}
+                  className={`relative ${isCompact ? 'h-[44px] shrink-0' : 'h-[48px] shrink-0'} ${!isCompact && rank === 3 ? 'mb-1' : ''}`}
                 >
                   <div
                     className={`grid ${
                       isCompact
                         ? 'h-full grid-cols-[34px_minmax(0,1fr)_96px] sm:grid-cols-[34px_minmax(0,1fr)_108px] gap-2.5 px-2.5 overflow-hidden'
                         : isPodium
-                          ? 'grid-cols-[40px_minmax(0,1fr)_auto] gap-2.5 sm:gap-3 px-2 sm:px-3 py-1.5 sm:py-2'
-                          : 'grid-cols-[40px_minmax(0,1fr)_auto] gap-2.5 sm:gap-3 px-2 sm:px-3 py-1.5'
+                          ? 'h-full grid-cols-[40px_minmax(0,1fr)_auto] gap-2.5 sm:gap-3 px-2 sm:px-3'
+                          : 'h-full grid-cols-[40px_minmax(0,1fr)_auto] gap-2.5 sm:gap-3 px-2 sm:px-3'
                     } items-center rounded-xl transition-colors duration-150`}
                     style={{
-                      background: isPodium ? chrome.podiumRowBg[tier] : undefined,
-                      border: isPodium ? `1px solid ${chrome.podiumBorder[tier]}` : '1px solid transparent',
+                      background: entry && isPodium ? chrome.podiumRowBg[tier] : undefined,
+                      border: entry && isPodium ? `1px solid ${chrome.podiumBorder[tier]}` : '1px solid transparent',
                     }}
                     onMouseEnter={(e) => {
-                      if (!isPodium) {
+                      if (entry && !isPodium) {
                         e.currentTarget.style.backgroundColor = chrome.rowHoverBg;
                       }
                     }}
                     onMouseLeave={(e) => {
-                      if (!isPodium) {
+                      if (entry && !isPodium) {
                         e.currentTarget.style.backgroundColor = 'transparent';
                       }
                     }}
                   >
                     {/* Rank column: glossy 3D orb medallions for Top 3, sculpted numerals for 4–10 */}
                     <div className="flex items-center justify-center">
-                      {isPodium ? (
-                        <RankOrbBadge
-                          rank={rank}
-                          strokeDark={chrome.logo.strokeDark}
-                          compact={isCompact}
-                        />
+                      {entry ? (
+                        isPodium ? (
+                          <RankOrbBadge
+                            rank={rank}
+                            strokeDark={chrome.logo.strokeDark}
+                            compact={isCompact}
+                          />
+                        ) : (
+                          <span
+                            className="text-sm sm:text-[15px] font-bold tabular-nums"
+                            style={{ color: chrome.standardRankText }}
+                          >
+                            {rank}
+                          </span>
+                        )
                       ) : (
                         <span
-                          className="text-sm sm:text-[15px] font-bold tabular-nums"
+                          className="text-sm sm:text-[15px] font-bold tabular-nums opacity-30"
                           style={{ color: chrome.standardRankText }}
                         >
                           {rank}
@@ -264,79 +282,75 @@ const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
 
                     {/* Player name + quiet unboxed date */}
                     <div className="min-w-0 flex flex-col sm:flex-row sm:items-baseline sm:gap-2.5 justify-center sm:justify-start text-left">
-                      <span
-                        className={`block w-full truncate leading-tight ${
-                          isCompact
-                            ? 'text-[15px] font-semibold'
-                            : rank === 1
-                              ? 'text-[16px] sm:text-[17px] font-bold'
-                              : isPodium
-                                ? 'text-[15px] sm:text-[16px] font-bold'
-                                : 'text-[15px] font-semibold'
-                        }`}
-                        style={{ color: chrome.nameText }}
-                        title={entry.name}
-                      >
-                        {entry.name}
-                      </span>
-                      {!isCompact && entry.date && (
-                        <span
-                          className="text-[11px] font-medium tabular-nums tracking-[0.03em] leading-none shrink-0 mt-0.5 sm:mt-0"
-                          style={{ color: chrome.dateText, fontFamily: "'Share Tech Mono', monospace" }}
-                        >
-                          {entry.date}
+                      {entry ? (
+                        <>
+                          <span
+                            className={`block w-full truncate leading-tight ${
+                              isCompact
+                                ? 'text-[15px] font-semibold'
+                                : rank === 1
+                                  ? 'text-[16px] sm:text-[17px] font-bold'
+                                  : isPodium
+                                    ? 'text-[15px] sm:text-[16px] font-bold'
+                                    : 'text-[15px] font-semibold'
+                            }`}
+                            style={{ color: chrome.nameText }}
+                            title={entry.name}
+                          >
+                            {entry.name}
+                          </span>
+                          {!isCompact && !isDaily && entry.date && (
+                            <span
+                              className="text-[11px] font-medium tabular-nums tracking-[0.03em] leading-none shrink-0 mt-0.5 sm:mt-0"
+                              style={{ color: chrome.dateText, fontFamily: "'Share Tech Mono', monospace" }}
+                            >
+                              {entry.date}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-sm italic opacity-25" style={{ color: chrome.dateText }}>
+                          {language === 'pl' ? '— wolne miejsce —' : '— open slot —'}
                         </span>
                       )}
                     </div>
 
                     {/* Score column: right-aligned tabular Outfit numeral */}
                     <div className="min-w-0 text-right shrink-0 pl-2">
-                      <span
-                        title={formattedScore}
-                        className={`block tabular-nums leading-none whitespace-nowrap tracking-[0.02em] ${
-                          isCompact
-                            ? 'text-base font-bold truncate'
-                            : rank === 1
-                              ? 'text-lg sm:text-[21px] font-extrabold'
-                              : isPodium
-                                ? 'text-[17px] sm:text-[19px] font-extrabold'
-                                : 'text-[15px] sm:text-[17px] font-bold'
-                        }`}
-                        style={{
-                          color: chrome.scoreText[tier],
-                          textShadow:
-                            rank === 1
-                              ? '0 0 18px rgba(244, 202, 115, 0.35)'
-                              : isPodium
-                                ? '0 1px 10px rgba(0, 0, 0, 0.5)'
-                                : 'none',
-                        }}
-                      >
-                        {formattedScore}
-                      </span>
+                      {entry ? (
+                        <span
+                          title={formattedScore}
+                          className={`block tabular-nums leading-none whitespace-nowrap tracking-[0.02em] ${
+                            isCompact
+                              ? 'text-base font-bold truncate'
+                              : rank === 1
+                                ? 'text-lg sm:text-[21px] font-extrabold'
+                                : isPodium
+                                  ? 'text-[17px] sm:text-[19px] font-extrabold'
+                                  : 'text-[15px] sm:text-[17px] font-bold'
+                          }`}
+                          style={{
+                            color: chrome.scoreText[tier],
+                            textShadow:
+                              rank === 1
+                                ? '0 0 18px rgba(244, 202, 115, 0.35)'
+                                : isPodium
+                                  ? '0 1px 10px rgba(0, 0, 0, 0.5)'
+                                  : 'none',
+                          }}
+                        >
+                          {formattedScore}
+                        </span>
+                      ) : (
+                        <span className="text-sm tabular-nums opacity-20" style={{ color: chrome.scoreText.standard }}>
+                          0
+                        </span>
+                      )}
                     </div>
                   </div>
-
-                  {/* Delicate fading hairline between standard rows */}
-                  {showBottomDivider && (
-                    <div
-                      className="mx-3 h-px opacity-40"
-                      style={{ background: chrome.dividerGradient }}
-                      aria-hidden="true"
-                    />
-                  )}
                 </li>
               );
             })}
-            {isCompact &&
-              Array.from({ length: Math.max(0, 3 - visibleEntries.length) }).map((_, idx) => (
-                <li
-                  key={`placeholder-${idx}`}
-                  aria-hidden="true"
-                  className="h-[44px] shrink-0 rounded-xl border border-transparent"
-                  style={{ background: 'rgba(255, 255, 255, 0.02)' }}
-                />
-              ))}
           </ol>
         )}
       </div>
