@@ -60,6 +60,11 @@ import {
   shuffleBoardWithMove,
 } from './lib/boardShuffle';
 import {
+  computeRefilledBoard,
+  isChainValidOnBoard,
+  shouldTriggerDeferredShuffle,
+} from './lib/boardRefill';
+import {
   IDLE_HINT_DELAY_MS,
   canShowIdleHint,
   findHintChain,
@@ -623,6 +628,8 @@ const App: React.FC = () => {
   const [isBoardUpdating, setIsBoardUpdating] = useState<boolean>(false);
   const [isShuffling, setIsShuffling] = useState<boolean>(false);
   const shuffleTimeoutRef = useRef<number | null>(null);
+  const fallCleanupTimeoutRef = useRef<number | null>(null);
+  const fallGenerationRef = useRef<number>(0);
   const [hintPositions, setHintPositions] = useState<Position[]>([]);
   const [idleResetNonce, setIdleResetNonce] = useState<number>(0);
   const [isRestartConfirming, setIsRestartConfirming] = useState<boolean>(false);
@@ -971,8 +978,12 @@ const App: React.FC = () => {
   }, [checkPossibleMoves]);
   
   const [board, setBoard] = useState<BoardState>(() => createInitialBoard());
+  const boardRef = useRef<BoardState>(board);
+  boardRef.current = board;
   const [selectedBalls, setSelectedBalls] = useState<SelectedBallEntity[]>([]);
   const [isDragging, setIsDragging] = useState<boolean>(false);
+  const isDraggingRef = useRef<boolean>(isDragging);
+  isDraggingRef.current = isDragging;
 
   const playSoundEffect = useCallback((soundPath: string, volume?: number) => {
     try {
@@ -989,12 +1000,19 @@ const App: React.FC = () => {
       window.clearTimeout(shuffleTimeoutRef.current);
       shuffleTimeoutRef.current = null;
     }
+    if (fallCleanupTimeoutRef.current !== null) {
+      window.clearTimeout(fallCleanupTimeoutRef.current);
+      fallCleanupTimeoutRef.current = null;
+    }
+    fallGenerationRef.current += 1;
     const { board: shuffledBoard } = shuffleBoardWithMove(targetBoard, dailyRngRef.current ?? Math.random);
+    isDraggingRef.current = false;
     setIsDragging(false);
     setSelectedBalls([]);
     lastHoveredCellRef.current = null;
     setIsShuffling(true);
     setIsBoardUpdating(true);
+    boardRef.current = shuffledBoard;
     setBoard(shuffledBoard);
 
     shuffleTimeoutRef.current = window.setTimeout(() => {
@@ -1286,28 +1304,28 @@ const App: React.FC = () => {
   }, [isDragging, selectedBalls, isGameOver, timeLeft, gameStarted, languageSelected, isBoardUpdating]);
 
   const processMatchAndRefill = useCallback(() => {
-    if (selectedBalls.length < MIN_MATCH_LENGTH) {
+    const liveBoard = boardRef.current;
+    const currentChainForLogic = [...selectedBalls];
+    if (!isChainValidOnBoard(liveBoard, currentChainForLogic, MIN_MATCH_LENGTH)) {
       setSelectedBalls([]);
       setIsBoardUpdating(false); 
       return;
     }
 
-    setIsBoardUpdating(true);
     movesCountRef.current += 1;
-    maxChainRef.current = Math.max(maxChainRef.current, selectedBalls.length);
-    const currentChainForLogic = [...selectedBalls];
+    maxChainRef.current = Math.max(maxChainRef.current, currentChainForLogic.length);
     const chainBallsPositions = new Set<string>(currentChainForLogic.map(b => `${b.row}-${b.col}`));
 
     let currentScoreGain = (currentChainForLogic.length * currentChainForLogic.length * 10);
     let totalBonusPoints = 0;
     const uniqueBonusPositions = new Set<string>(); 
 
-    const activatedColorBombs = currentChainForLogic.filter(selBall => board[selBall.row][selBall.col]?.powerUpType === 'colorBomb');
+    const activatedColorBombs = currentChainForLogic.filter(selBall => liveBoard[selBall.row][selBall.col]?.powerUpType === 'colorBomb');
 
     activatedColorBombs.forEach(bombInChain => {
         for (let r = 0; r < BOARD_ROWS; r++) {
             for (let c = 0; c < BOARD_COLS; c++) {
-                const bBall = board[r][c];
+                const bBall = liveBoard[r][c];
                 if (bBall && bBall.color === bombInChain.color && bBall.powerUpType !== 'universalBomb') {
                     const posStr = `${r}-${c}`;
                     if (!chainBallsPositions.has(posStr) && !uniqueBonusPositions.has(posStr)) {
@@ -1319,7 +1337,7 @@ const App: React.FC = () => {
         }
     });
     
-    const activatedUniversalBombs = currentChainForLogic.filter(selBall => board[selBall.row][selBall.col]?.powerUpType === 'universalBomb');
+    const activatedUniversalBombs = currentChainForLogic.filter(selBall => liveBoard[selBall.row][selBall.col]?.powerUpType === 'universalBomb');
 
     activatedUniversalBombs.forEach(bombInChain => {
         const newExplosion: ExplosionEffect = { id: crypto.randomUUID(), row: bombInChain.row, col: bombInChain.col };
@@ -1327,7 +1345,7 @@ const App: React.FC = () => {
         setTimeout(() => setActiveExplosions(prev => prev.filter(exp => exp.id !== newExplosion.id)), EXPLOSION_ANIMATION_DURATION_MS);
         for (let r = Math.max(0, bombInChain.row - UNIVERSAL_BOMB_RADIUS); r <= Math.min(BOARD_ROWS - 1, bombInChain.row + UNIVERSAL_BOMB_RADIUS); r++) {
             for (let c = Math.max(0, bombInChain.col - UNIVERSAL_BOMB_RADIUS); c <= Math.min(BOARD_COLS - 1, bombInChain.col + UNIVERSAL_BOMB_RADIUS); c++) {
-                if (board[r][c]) { 
+                if (liveBoard[r][c]) { 
                     const posStr = `${r}-${c}`;
                     if (!chainBallsPositions.has(posStr) && !uniqueBonusPositions.has(posStr)) {
                          totalBonusPoints += UNIVERSAL_BOMB_EFFECT_POINTS_PER_BALL;
@@ -1353,7 +1371,7 @@ const App: React.FC = () => {
     activatedColorBombs.forEach(bombInChain => {
       uniqueBonusPositions.forEach(posStr => {
         const [r_ex, c_ex] = posStr.split('-').map(Number);
-        if (board[r_ex][c_ex]?.color === bombInChain.color) {
+        if (liveBoard[r_ex][c_ex]?.color === bombInChain.color) {
           const newSmallExplosion = { id: crypto.randomUUID(), row: r_ex, col: c_ex };
           setActiveSmallExplosions(prev => [...prev, newSmallExplosion]);
           setTimeout(() => setActiveSmallExplosions(prev => prev.filter(exp => exp.id !== newSmallExplosion.id)), SMALL_EXPLOSION_ANIMATION_DURATION_MS);
@@ -1370,7 +1388,7 @@ const App: React.FC = () => {
     const hasColorBomb = activatedColorBombs.length > 0;
     const hasUniversalBomb = activatedUniversalBombs.length > 0;
     const burstBalls: ExplosionBurstBall[] = finalDissolvingPositions.map((pos) => {
-      const cellBall = board[pos.row][pos.col];
+      const cellBall = liveBoard[pos.row][pos.col];
       return {
         row: pos.row,
         col: pos.col,
@@ -1419,8 +1437,6 @@ const App: React.FC = () => {
       }, shakeTier === 'bomb' ? 480 : 380);
     }
 
-    setDissolvingBalls(finalDissolvingPositions);
-
     if (currentScoreGain > 0) {
       if (activatedColorBombs.length > 0) playSoundEffect('/sounds/color-bomb.mp3');
       else if (activatedUniversalBombs.length > 0) playSoundEffect('/sounds/bomb.mp3');
@@ -1447,65 +1463,48 @@ const App: React.FC = () => {
       else if (len > 8) timeBonus = 12;
       if (timeBonus > 0) setTimeLeft(prev => prev + timeBonus);
     }
-    
+
+    // Immediately settle gravity and refill the logical board right after triggering
+    // the explosion so the player can select their next chain while balls fall into place.
+    const refillResult = computeRefilledBoard(
+      liveBoard,
+      finalDissolvingPositions,
+      (allowPowerUps, preventUniversalBomb) =>
+        dailyRngRef.current
+          ? generateSeededBall(dailyRngRef.current, allowPowerUps, preventUniversalBomb)
+          : generateRandomBall(allowPowerUps, preventUniversalBomb)
+    );
+
+    boardRef.current = refillResult.board;
+    setBoard(refillResult.board);
+    setIsUniversalBombOnBoard(refillResult.isUniversalBombOnBoard);
+    setAnimatingBalls(refillResult.animatingBalls);
+    setDissolvingBalls([]);
     setSelectedBalls([]);
+    setIsBoardUpdating(false);
 
-    setTimeout(() => {
-      let newBoard = board.map(row => row.map(cell => cell ? { ...cell } : null));
-      finalDissolvingPositions.forEach(pos => newBoard[pos.row][pos.col] = null);
-
-      const newAnimatingBallsMap = new Map<string, { fromRow: number }>();
-      for (let c = 0; c < BOARD_COLS; c++) {
-        let writeRow = BOARD_ROWS - 1;
-        for (let r = BOARD_ROWS - 1; r >= 0; r--) {
-          if (newBoard[r][c] !== null) {
-            const ballToMove = newBoard[r][c]!;
-            if (r !== writeRow) {
-              newAnimatingBallsMap.set(ballToMove.id, { fromRow: r });
-              newBoard[writeRow][c] = ballToMove;
-              newBoard[r][c] = null;
-            }
-            writeRow--;
-          }
-        }
+    if (fallCleanupTimeoutRef.current !== null) {
+      window.clearTimeout(fallCleanupTimeoutRef.current);
+      fallCleanupTimeoutRef.current = null;
+    }
+    const generation = ++fallGenerationRef.current;
+    fallCleanupTimeoutRef.current = window.setTimeout(() => {
+      fallCleanupTimeoutRef.current = null;
+      if (generation !== fallGenerationRef.current) return;
+      setAnimatingBalls(new Map());
+      const settledBoard = boardRef.current;
+      if (
+        shouldTriggerDeferredShuffle({
+          timerGeneration: generation,
+          currentGeneration: fallGenerationRef.current,
+          isDragging: isDraggingRef.current,
+          hasMoves: checkPossibleMoves(settledBoard),
+        })
+      ) {
+        triggerBoardShuffle(settledBoard);
       }
-      
-      let localIsUBOnBoard = false;
-      for (let r = 0; r < BOARD_ROWS; r++) {
-        for (let c = 0; c < BOARD_COLS; c++) {
-          if (newBoard[r][c]?.powerUpType === 'universalBomb') { localIsUBOnBoard = true; break; }
-        }
-        if (localIsUBOnBoard) break;
-      }
-
-      for (let r = 0; r < BOARD_ROWS; r++) {
-        for (let c = 0; c < BOARD_COLS; c++) {
-          if (newBoard[r][c] === null) {
-            const newBall = dailyRngRef.current
-              ? generateSeededBall(dailyRngRef.current, true, localIsUBOnBoard)
-              : generateRandomBall(true, localIsUBOnBoard);
-            newBoard[r][c] = newBall;
-            if (newBall.powerUpType === 'universalBomb') localIsUBOnBoard = true; 
-            newAnimatingBallsMap.set(newBall.id, { fromRow: r - BOARD_ROWS });
-          }
-        }
-      }
-      
-      setBoard(newBoard);
-      setIsUniversalBombOnBoard(localIsUBOnBoard); 
-      setAnimatingBalls(newAnimatingBallsMap);
-      setDissolvingBalls([]);
-
-      setTimeout(() => {
-        setAnimatingBalls(new Map());
-        if (!checkPossibleMoves(newBoard)) {
-          triggerBoardShuffle(newBoard);
-        } else {
-          setIsBoardUpdating(false);
-        }
-      }, FALL_ANIMATION_DURATION_MS);
-    }, DISSOLVE_ANIMATION_DURATION_MS);
-  }, [board, selectedBalls, ballStyle, checkPossibleMoves, triggerBoardShuffle, setScore, setTimeLeft, setBoard, isUniversalBombOnBoard, playSoundEffect, checkAndUnlockBackgrounds, checkAndUnlockBallStyles]);
+    }, FALL_ANIMATION_DURATION_MS);
+  }, [selectedBalls, ballStyle, checkPossibleMoves, triggerBoardShuffle, setScore, setTimeLeft, setBoard, playSoundEffect, checkAndUnlockBackgrounds, checkAndUnlockBallStyles]);
 
   useEffect(() => {
     const handleMouseUpGlobal = (e: MouseEvent) => {
@@ -1537,7 +1536,7 @@ const App: React.FC = () => {
       let targetCol = Math.max(0, Math.min(BOARD_COLS - 1, Math.floor(unscaledX / effectiveCellSize)));
       let targetRow = Math.max(0, Math.min(BOARD_ROWS - 1, Math.floor(unscaledY / effectiveCellSize)));
       if (lastHoveredCellRef.current && lastHoveredCellRef.current.row === targetRow && lastHoveredCellRef.current.col === targetCol) return; 
-      handleBallMouseEnter({isTrusted: true} as any, targetRow, targetCol, board[targetRow][targetCol]); 
+      handleBallMouseEnter({isTrusted: true} as any, targetRow, targetCol, boardRef.current[targetRow][targetCol]); 
     };
     if (languageSelected && gameStarted && !isGameOver && timeLeft > 0 && pausePhase === 'playing' && !isShuffling) {
         document.addEventListener('mouseup', handleMouseUpGlobal);
@@ -1597,6 +1596,11 @@ const App: React.FC = () => {
     setHasSubmittedScoreThisSession(false);
     setScoresError(null);
     lastHoveredCellRef.current = null;
+    if (fallCleanupTimeoutRef.current !== null) {
+      window.clearTimeout(fallCleanupTimeoutRef.current);
+      fallCleanupTimeoutRef.current = null;
+    }
+    fallGenerationRef.current += 1;
     setDissolvingBalls([]); 
     setAnimatingBalls(new Map());
     setActiveExplosions([]); 
@@ -1694,6 +1698,11 @@ const App: React.FC = () => {
     setHasSubmittedScoreThisSession(false);
     setScoresError(null);
     lastHoveredCellRef.current = null;
+    if (fallCleanupTimeoutRef.current !== null) {
+      window.clearTimeout(fallCleanupTimeoutRef.current);
+      fallCleanupTimeoutRef.current = null;
+    }
+    fallGenerationRef.current += 1;
     setDissolvingBalls([]);
     setAnimatingBalls(new Map());
     setActiveExplosions([]);

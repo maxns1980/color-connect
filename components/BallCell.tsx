@@ -54,13 +54,15 @@ const BallCellComponent: React.FC<BallCellProps> = ({
 
   useEffect(() => {
     if (isFalling) {
-      requestAnimationFrame(() => {
+      setInitialFallRenderComplete(false);
+      const rafId = requestAnimationFrame(() => {
         setInitialFallRenderComplete(true);
       });
+      return () => cancelAnimationFrame(rafId);
     } else {
       setInitialFallRenderComplete(false); 
     }
-  }, [isFalling]);
+  }, [isFalling, fallSourceRow, rowIndex]);
 
   let fallTransformStyle = {};
   if (ball && isFalling && fallSourceRow !== undefined && !isPreview) {
