@@ -23,6 +23,10 @@ const ALL_STYLES: BallStyle[] = [
   'polityk_png',
   'flag_png',
   'flag2_png',
+  'wolf_png',
+  'planet_png',
+  'fruit_png',
+  'skull_png',
 ];
 
 test('every BallStyle maps to a unique explosion style kind and unknown falls back to bubble', () => {
@@ -34,6 +38,10 @@ test('every BallStyle maps to a unique explosion style kind and unknown falls ba
   assert.equal(seenKinds.size, ALL_STYLES.length);
   assert.equal(getExplosionStyleKind('default'), 'bubble');
   assert.equal(getExplosionStyleKind('gemstone'), 'crystal');
+  assert.equal(getExplosionStyleKind('wolf_png'), 'wolf_pack');
+  assert.equal(getExplosionStyleKind('planet_png'), 'cosmos_ring');
+  assert.equal(getExplosionStyleKind('fruit_png'), 'fruit_splash');
+  assert.equal(getExplosionStyleKind('skull_png'), 'skull_smoke');
   assert.equal(getExplosionStyleKind('unknown_future_style'), 'bubble');
 });
 
@@ -158,3 +166,68 @@ test('createBurstEffect scales shockwaves, flash, and bomb full-board blasts pro
   assert.ok(bombBurst.flashes.some((f) => f.isFullBoard));
   assert.equal(bombBurst.scorePopup?.tier, 'bomb');
 });
+
+test('new unlockable ball styles emit their dedicated explosion particle variants and physics', () => {
+  const runBurst = (ballStyle: BallStyle) =>
+    createBurstEffect(
+      {
+        id: `burst-${ballStyle}`,
+        balls: [
+          { row: 2, col: 2, color: 'yellow', isChainBall: true },
+          { row: 2, col: 3, color: 'yellow', isChainBall: true },
+          { row: 2, col: 4, color: 'yellow', isChainBall: true },
+        ],
+        ballStyle,
+        chainLength: 3,
+        scoreGain: 90,
+        hasColorBomb: false,
+        hasUniversalBomb: false,
+        centerRow: 2,
+        centerCol: 3,
+      },
+      60,
+      48,
+      () => 0.5
+    );
+
+  const wolf = runBurst('wolf_png');
+  const wolfVariants = new Set(wolf.particles.map((p) => p.variant));
+  assert.ok(wolf.particles.every((p) => p.kind === 'wolf_pack'));
+  assert.ok(wolfVariants.has('fur') && wolfVariants.has('paw') && wolfVariants.has('bone'));
+
+  const planet = runBurst('planet_png');
+  const planetVariants = new Set(planet.particles.map((p) => p.variant));
+  assert.ok(planet.particles.every((p) => p.kind === 'cosmos_ring'));
+  assert.ok(planetVariants.has('star') && planetVariants.has('ring'));
+
+  const fruit = runBurst('fruit_png');
+  const fruitVariants = new Set(fruit.particles.map((p) => p.variant));
+  assert.ok(fruit.particles.every((p) => p.kind === 'fruit_splash'));
+  assert.ok(fruitVariants.has('mini_fruit') && fruitVariants.has('juice') && fruitVariants.has('leaf'));
+  assert.ok(
+    fruit.particles
+      .filter((p) => p.variant === 'mini_fruit')
+      .every((p) => p.ballColor === 'yellow' && !p.alignToVelocity),
+    'Mini fruit particles should match the exploding ball color and tumble freely'
+  );
+
+  const skull = runBurst('skull_png');
+  const skullVariants = new Set(skull.particles.map((p) => p.variant));
+  assert.ok(skull.particles.every((p) => p.kind === 'skull_smoke'));
+  assert.ok(skullVariants.has('mini_skull') && skullVariants.has('bone') && skullVariants.has('smoke'));
+  assert.ok(
+    skull.particles
+      .filter((p) => p.variant === 'mini_skull')
+      .every((p) => p.ballColor === 'yellow' && p.gravity > 0 && !p.alignToVelocity),
+    'Mini skull particles should match the exploding ball color, fall under gravity, and tumble freely'
+  );
+  assert.ok(
+    skull.particles.filter((p) => p.variant === 'smoke').every((p) => p.gravity < 0),
+    'Skull smoke particles should rise upward with negative gravity'
+  );
+  assert.ok(
+    skull.particles.filter((p) => p.variant === 'bone').every((p) => p.gravity > 0),
+    'Skull bone particles should fall under positive gravity'
+  );
+});
+

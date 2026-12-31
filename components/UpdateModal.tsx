@@ -13,9 +13,27 @@ interface UpdateRelease {
 
 const UPDATE_RELEASES: readonly UpdateRelease[] = [
   {
+    version: 'Update v3.5',
+    date: '01/01/2027',
+    featured: true,
+    pl: [
+      '4 nowe style kulek do odblokowania (w Stylach Kulek): Wilczki, Planety, Owoce i Czaszki',
+      'Wilczki: 20 000 pkt w jednej rundzie • Planety: łańcuch co najmniej 8 kulek • Owoce: COMBO x6 • Czaszki: seria 7 dni Wyzwania Dnia ORAZ 25 000 pkt w jednej rundzie (każdy warunek zapisuje się osobno)',
+      'Limit mnożnika COMBO podniesiony z x5 do x6',
+      'Dopasowane efekty wybuchów dla każdego nowego stylu: futro i łapy/kości (Wilczki), gwiazdy i pierścienie (Planety), mini owoce, sok i liście (Owoce), mini czaszki, kości i zielony dym (Czaszki)',
+      'Poprawiono trwałość odblokowań i znikanie kłódki po spełnieniu warunku (localStorage) oraz zaktualizowano „Jak grać”',
+    ],
+    en: [
+      '4 new unlockable ball styles (in Ball Styles): Wolves, Planets, Fruits, and Skulls',
+      'Wolves: 20,000 pts in one round • Planets: 8+ ball chain • Fruits: COMBO x6 • Skulls: 7-day Daily Challenge streak AND 25,000 pts in one round (each condition saved separately)',
+      'COMBO multiplier cap raised from x5 to x6',
+      'Custom explosion effects for every new style: fur, paws & bones (Wolves), stars & rings (Planets), mini fruits, juice & leaves (Fruits), mini skulls, bones & green smoke (Skulls)',
+      'Fixed unlock persistence and padlock removal after meeting requirements (localStorage) and updated "How to Play"',
+    ],
+  },
+  {
     version: 'Update v3.4',
     date: '31/12/2026',
-    featured: true,
     pl: [
       '6 nowych szerokich teł do odblokowania osiągnięciami (6 starych teł zostaje otwartych od razu)',
       'Las: 15 000 pkt w jednej rundzie • Ocean: łańcuch 7+ kulek • Egipt: Combo x4 • Zima: seria 3 dni w Wyzwaniu Dnia • Kosmos: 10 000 pkt w jednej rundzie • Cyberpunk: Combo x5',

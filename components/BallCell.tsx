@@ -42,9 +42,13 @@ const BallCellComponent: React.FC<BallCellProps> = ({
   const currentCellSize = isPreview ? 40 : effectiveCellSize;
   const cellSizeStyle = { width: `${currentCellSize}px`, height: `${currentCellSize}px` };
 
-  const ballDisplaySizeClass = isPreview 
-    ? 'w-full h-full' 
-    : (ballStyle === 'polityk_png' ? 'w-[85%] h-[85%]' : 'w-[75%] h-[75%]');
+  const ballDisplaySizeClass = isPreview
+    ? 'w-full h-full'
+    : ballStyle === 'polityk_png'
+      ? 'w-[85%] h-[85%]'
+      : ballStyle === 'wolf_png' || ballStyle === 'planet_png' || ballStyle === 'fruit_png' || ballStyle === 'skull_png'
+        ? 'w-[84%] h-[84%]'
+        : 'w-[75%] h-[75%]';
 
   const [initialFallRenderComplete, setInitialFallRenderComplete] = useState(false);
 
@@ -363,6 +367,39 @@ const BallCellComponent: React.FC<BallCellProps> = ({
                 }
               }}
             />
+          ) : ballStyle === 'wolf_png' || ballStyle === 'planet_png' || ballStyle === 'fruit_png' || ballStyle === 'skull_png' ? (
+            (() => {
+              const folder =
+                ballStyle === 'wolf_png'
+                  ? 'wolf'
+                  : ballStyle === 'planet_png'
+                    ? 'planet'
+                    : ballStyle === 'fruit_png'
+                      ? 'fruit'
+                      : 'skull';
+              return (
+                <img
+                  src={`/images/ball_styles/${folder}/${ball.color}.png`}
+                  alt={`${ball.color} ${folder}`}
+                  className={`
+                    w-full h-full object-contain
+                    ${ball.powerUpType === 'colorBomb' && !isDissolving ? 'animate-colorBombPulse drop-shadow-[0_0_8px_rgba(252,211,77,0.95)]' : ''}
+                  `}
+                  draggable="false"
+                  onError={(e) => {
+                    const target = e.target as HTMLImageElement;
+                    target.style.display = 'none';
+                    const parent = target.parentElement;
+                    if (parent) {
+                      const fallbackDiv = document.createElement('div');
+                      fallbackDiv.className = `${TAILWIND_BG_COLORS[ball.color]} w-full h-full rounded-full flex items-center justify-center text-xs text-white`;
+                      fallbackDiv.innerText = folder.slice(0, 3).toUpperCase();
+                      parent.appendChild(fallbackDiv);
+                    }
+                  }}
+                />
+              );
+            })()
           ) : null}
         </div>
         </>

@@ -2,7 +2,20 @@
 import { BALL_COLORS } from './constants';
 
 export type BallColor = typeof BALL_COLORS[number];
-export type BallStyle = 'default' | 'heart' | 'gemstone' | 'square' | 'custom_png' | 'nintendo_png' | 'polityk_png' | 'flag_png' | 'flag2_png'; // Added 'flag2_png'
+export type BallStyle =
+  | 'default'
+  | 'heart'
+  | 'gemstone'
+  | 'square'
+  | 'custom_png'
+  | 'nintendo_png'
+  | 'polityk_png'
+  | 'flag_png'
+  | 'flag2_png'
+  | 'wolf_png'
+  | 'planet_png'
+  | 'fruit_png'
+  | 'skull_png';
 export type GridSizeOption = 'smartphone' | 'medium' | 'large' | 'xlarge';
 
 export interface Ball {

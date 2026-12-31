@@ -9,6 +9,10 @@ import BallStyleOptions from './components/BallStyleOptions';
 import GridSizeOptions from './components/GridSizeOptions';
 import InstructionsPanel from './components/InstructionsPanel';
 import TitleLogo from './components/TitleLogo';
+import LogoChainOverlay from './components/LogoChainOverlay';
+import NewYearFireworks from './components/NewYearFireworks';
+import NewYear2027Popup from './components/NewYear2027Popup';
+import { isNewYearFireworksDate } from './lib/newYearFireworks';
 import LeaderboardTable from './components/LeaderboardTable';
 import UpdateModal from './components/UpdateModal';
 import SculptedButton from './components/SculptedButton';
@@ -92,6 +96,30 @@ import {
   expireComboState,
   getComboThemeColors,
 } from './lib/combo';
+import {
+  BALL_STYLE_STORAGE_KEY,
+  BallStyleUnlockProgress,
+  SKULL_DAILY_STREAK_MET_STORAGE_KEY,
+  SKULL_SCORE_MET_STORAGE_KEY,
+  SkullUnlockConditionsState,
+  UNLOCKED_BALL_STYLES_STORAGE_KEY,
+  UnlockableBallStyleId,
+  evaluateBallStyleUnlocks,
+  findUnlockableBallStyleMeta,
+  isBallStyleUnlocked,
+  parseStoredBallStyle,
+  readSkullConditionsFromStorage,
+  readUnlockedBallStylesFromStorage,
+  writeSkullConditionsToStorage,
+  writeUnlockedBallStylesToStorage,
+} from './lib/ballStyleUnlocks';
+import {
+  BEST_SCORE_STORAGE_KEY,
+  HIGHEST_COMBO_STORAGE_KEY,
+  LONGEST_CHAIN_STORAGE_KEY,
+  recordPlayerRecordsInStorage,
+  syncRetroactiveUnlocksFromStorage,
+} from './lib/playerStats';
 import { BoardState, CellState, BallColor, SelectedBallEntity, Position, Ball, HighScoreEntry, BallStyle, ExplosionEffect, GridSizeOption } from './types';
 import { 
   BOARD_ROWS, BOARD_COLS, BALL_COLORS, MIN_MATCH_LENGTH, 
@@ -157,8 +185,8 @@ const allTranslations = {
   welcome_scoring_info: { en: "Points are awarded using the formula: (number of connected balls)² × 10.", pl: "Punkty są przyznawane według wzoru: (liczba połączonych kulek)² × 10." },
   welcome_scoring_example: { en: "For example, connecting 3 balls gives 3×3×10 = 90 points.", pl: "Na przykład, połączenie 3 kulek daje 3×3×10 = 90 punktów." },
   welcome_combo_info: {
-    en: "Combo starts when you connect 3 or more balls (showing \"COMBO\"). Each next 3+ chain within 4 seconds raises the score multiplier up to x5 (COMBO x2, x3, x4, x5) and refreshes the 4-second timer. 2-ball connections do not count toward combo.",
-    pl: "Combo zaczyna się przy połączeniu 3 lub więcej kulek (napis „COMBO”). Kolejne połączenia 3+ kulek w ciągu 4 sekund podnoszą mnożnik punktów do x5 (COMBO x2, x3, x4, x5) i odświeżają zegar do pełnych 4 sekund. Połączenia 2 kulek nie liczą się do combo."
+    en: "Combo starts when you connect 3 or more balls (showing \"COMBO\"). Each next 3+ chain within 4 seconds raises the score multiplier up to x6 (COMBO x2, x3, x4, x5, x6) and refreshes the 4-second timer. 2-ball connections do not count toward combo.",
+    pl: "Combo zaczyna się przy połączeniu 3 lub więcej kulek (napis „COMBO”). Kolejne połączenia 3+ kulek w ciągu 4 sekund podnoszą mnożnik punktów do x6 (COMBO x2, x3, x4, x5, x6) i odświeżają zegar do pełnych 4 sekund. Połączenia 2 kulek nie liczą się do combo."
   },
   welcome_powerup_color_bomb_title: { en: "Power-up: Color Bomb!", pl: "Ulepszenie: Bomba Kolorowa!" },
   welcome_powerup_color_bomb_desc: { en: "A special, visibly pulsating ball. If included in a match, it clears ALL other balls of ITS color from the board! Extra balls cleared by the bomb give bonus points. It will not destroy Universal Bombs.", pl: "Specjalna, widocznie pulsująca kulka. Jeśli jest częścią dopasowania, usuwa WSZYSTKIE inne kulki JEJ koloru z planszy! Dodatkowe kulki usunięte przez bombę dają punkty bonusowe. Nie niszczy Bomb Kulek." },
@@ -203,6 +231,10 @@ const allTranslations = {
   graphics_options_style_polityk_png: { en: "Politician PNG Style", pl: "Styl Polityk PNG" },
   graphics_options_style_flag_png: { en: "Flag PNG Style", pl: "Styl Flagi PNG" },
   graphics_options_style_flag2_png: { en: "Flag 2 PNG Style", pl: "Styl Flagi 2 PNG" },
+  graphics_options_style_wolf_png: { en: "Wolves", pl: "Wilczki" },
+  graphics_options_style_planet_png: { en: "Planets", pl: "Planety" },
+  graphics_options_style_fruit_png: { en: "Fruits", pl: "Owoce" },
+  graphics_options_style_skull_png: { en: "Skulls", pl: "Czaszki" },
   grid_size_options_page_title: { en: "Grid & Ball Size", pl: "Rozmiar Siatki i Kulek" },
   grid_size_option_smartphone_label: { en: "Smartphone Size", pl: "Rozmiar pod Smartfon" },
   grid_size_option_smartphone_desc: { en: "Optimized for smaller screens (60px cells).", pl: "Zoptymalizowany dla mniejszych ekranów (komórki 60px)." },
@@ -295,13 +327,70 @@ const AnimatedScore: React.FC<{ finalScore: number }> = ({ finalScore }) => {
   return <span className="text-6xl sm:text-7xl font-semibold text-yellow-400">{displayScore.toLocaleString()}</span>;
 };
 
+// One-time cleanup of unlocks granted by the removed temporary TEST button.
+// Subsequent achievement unlocks persist normally in localStorage.
+const TEST_UNLOCK_RESET_KEY = 'colorConnectPostTestLockResetV1';
+if (typeof window !== 'undefined') {
+  try {
+    if (!window.localStorage.getItem(TEST_UNLOCK_RESET_KEY)) {
+      window.localStorage.removeItem(UNLOCKED_BACKGROUNDS_STORAGE_KEY);
+      window.localStorage.removeItem(UNLOCKED_BALL_STYLES_STORAGE_KEY);
+      window.localStorage.removeItem(SKULL_DAILY_STREAK_MET_STORAGE_KEY);
+      window.localStorage.removeItem(SKULL_SCORE_MET_STORAGE_KEY);
+      window.localStorage.setItem(TEST_UNLOCK_RESET_KEY, 'true');
+    }
+    // Always re-evaluate unlock rules retroactively on load from saved localStorage
+    // records (daily streak, best score, longest chain, highest combo).
+    // Never unlocks anything based on online leaderboard player names.
+    const synced = syncRetroactiveUnlocksFromStorage(window.localStorage);
+    const savedStyle = window.localStorage.getItem(BALL_STYLE_STORAGE_KEY);
+    if (savedStyle && parseStoredBallStyle(savedStyle, synced.unlockedBallStyles) === 'default' && savedStyle !== 'default') {
+      window.localStorage.setItem(BALL_STYLE_STORAGE_KEY, 'default');
+    }
+    const savedBg = window.localStorage.getItem(BACKGROUND_STORAGE_KEY);
+    if (
+      savedBg &&
+      savedBg !== 'random' &&
+      !isBackgroundUnlocked(savedBg as ScenicBackgroundId, synced.unlockedBackgrounds)
+    ) {
+      window.localStorage.setItem(BACKGROUND_STORAGE_KEY, 'random');
+    }
+  } catch {
+    // Ignore storage quota or privacy-mode errors
+  }
+}
+
 const App: React.FC = () => {
   const [language, setLanguage] = useState<Language>('en');
   const [languageSelected, setLanguageSelected] = useState<boolean>(false);
+  const [show2027Popup, setShow2027Popup] = useState<boolean>(false);
+  const hasShown2027PopupRef = useRef<boolean>(false);
   const [showInstructionsPage, setShowInstructionsPage] = useState<boolean>(false); 
   const [showOptionsPage, setShowOptionsPage] = useState<boolean>(false); 
   const [currentOptionsView, setCurrentOptionsView] = useState<'main' | 'music' | 'graphics' | 'graphics_custom' | 'backgrounds' | 'grid_size'>('main');
-  const [ballStyle, setBallStyle] = useState<BallStyle>('default');
+  const [unlockedBallStyles, setUnlockedBallStyles] = useState<UnlockableBallStyleId[]>(() => {
+    if (typeof window === 'undefined') return [];
+    return readUnlockedBallStylesFromStorage(window.localStorage);
+  });
+  const unlockedBallStylesRef = useRef<UnlockableBallStyleId[]>(unlockedBallStyles);
+  unlockedBallStylesRef.current = unlockedBallStyles;
+
+  const [skullConditions, setSkullConditions] = useState<SkullUnlockConditionsState>(() => {
+    if (typeof window === 'undefined') return { dailyStreak7Met: false, score25000Met: false };
+    return readSkullConditionsFromStorage(window.localStorage);
+  });
+  const skullConditionsRef = useRef<SkullUnlockConditionsState>(skullConditions);
+  skullConditionsRef.current = skullConditions;
+
+  const [ballStyle, setBallStyle] = useState<BallStyle>(() => {
+    if (typeof window === 'undefined') return 'default';
+    try {
+      const initialUnlocked = readUnlockedBallStylesFromStorage(window.localStorage);
+      return parseStoredBallStyle(window.localStorage.getItem(BALL_STYLE_STORAGE_KEY), initialUnlocked);
+    } catch {
+      return 'default';
+    }
+  });
   const [currentGridSizeOption, setCurrentGridSizeOption] = useState<GridSizeOption>(() => detectDefaultGridSize());
   const hasUserSelectedGridSizeRef = useRef<boolean>(false);
   const [showFullLeaderboardPage, setShowFullLeaderboardPage] = useState<boolean>(false);
@@ -312,20 +401,21 @@ const App: React.FC = () => {
   const [unlockedBackgrounds, setUnlockedBackgrounds] = useState<ScenicBackgroundId[]>(() => {
     if (typeof window === 'undefined') return [];
     try {
-      const stored = parseStoredUnlockedBackgrounds(
+      return parseStoredUnlockedBackgrounds(
         window.localStorage.getItem(UNLOCKED_BACKGROUNDS_STORAGE_KEY)
       );
-      return stored;
     } catch {
       return [];
     }
   });
   const unlockedBackgroundsRef = useRef<ScenicBackgroundId[]>(unlockedBackgrounds);
-  useEffect(() => {
-    unlockedBackgroundsRef.current = unlockedBackgrounds;
-  }, [unlockedBackgrounds]);
+  unlockedBackgroundsRef.current = unlockedBackgrounds;
 
-  const [unlockToastQueue, setUnlockToastQueue] = useState<ScenicBackgroundId[]>([]);
+  type UnlockToastItem =
+    | { kind: 'background'; id: ScenicBackgroundId }
+    | { kind: 'ballStyle'; id: UnlockableBallStyleId };
+
+  const [unlockToastQueue, setUnlockToastQueue] = useState<UnlockToastItem[]>([]);
   useEffect(() => {
     if (unlockToastQueue.length === 0) return;
     const timer = window.setTimeout(() => {
@@ -334,11 +424,37 @@ const App: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [unlockToastQueue]);
 
+  // Keep unlock state synced across tabs / external localStorage edits.
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (
+        event.key === UNLOCKED_BACKGROUNDS_STORAGE_KEY ||
+        event.key === UNLOCKED_BALL_STYLES_STORAGE_KEY ||
+        event.key === SKULL_DAILY_STREAK_MET_STORAGE_KEY ||
+        event.key === SKULL_SCORE_MET_STORAGE_KEY ||
+        event.key === DAILY_STREAK_STORAGE_KEY ||
+        event.key === BEST_SCORE_STORAGE_KEY ||
+        event.key === LONGEST_CHAIN_STORAGE_KEY ||
+        event.key === HIGHEST_COMBO_STORAGE_KEY
+      ) {
+        const synced = syncRetroactiveUnlocksFromStorage(window.localStorage);
+        unlockedBackgroundsRef.current = synced.unlockedBackgrounds;
+        setUnlockedBackgrounds(synced.unlockedBackgrounds);
+        skullConditionsRef.current = synced.skullConditions;
+        setSkullConditions(synced.skullConditions);
+        unlockedBallStylesRef.current = synced.unlockedBallStyles;
+        setUnlockedBallStyles(synced.unlockedBallStyles);
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
+
   const checkAndUnlockBackgrounds = useCallback(
     (progress: BackgroundUnlockProgress, showToast = true) => {
       const newlyUnlocked = evaluateBackgroundUnlocks(progress, unlockedBackgroundsRef.current);
       if (newlyUnlocked.length === 0) return;
-      const nextUnlocked = [...unlockedBackgroundsRef.current, ...newlyUnlocked];
+      const nextUnlocked = Array.from(new Set([...unlockedBackgroundsRef.current, ...newlyUnlocked]));
       unlockedBackgroundsRef.current = nextUnlocked;
       setUnlockedBackgrounds(nextUnlocked);
       try {
@@ -350,11 +466,51 @@ const App: React.FC = () => {
         // Ignore storage quota or privacy-mode errors
       }
       if (showToast) {
-        setUnlockToastQueue((prev) => [...prev, ...newlyUnlocked]);
+        setUnlockToastQueue((prev) => [
+          ...prev,
+          ...newlyUnlocked.map((id) => ({ kind: 'background' as const, id })),
+        ]);
       }
     },
     []
   );
+
+  const checkAndUnlockBallStyles = useCallback(
+    (progress: BallStyleUnlockProgress, showToast = true) => {
+      const evaluation = evaluateBallStyleUnlocks(
+        progress,
+        unlockedBallStylesRef.current,
+        skullConditionsRef.current
+      );
+      if (evaluation.skullConditionsChanged) {
+        skullConditionsRef.current = evaluation.nextSkullConditions;
+        setSkullConditions(evaluation.nextSkullConditions);
+        writeSkullConditionsToStorage(window.localStorage, evaluation.nextSkullConditions);
+      }
+      if (evaluation.newlyUnlocked.length > 0) {
+        unlockedBallStylesRef.current = evaluation.nextUnlocked;
+        setUnlockedBallStyles(evaluation.nextUnlocked);
+        writeUnlockedBallStylesToStorage(window.localStorage, evaluation.nextUnlocked);
+        if (showToast) {
+          setUnlockToastQueue((prev) => [
+            ...prev,
+            ...evaluation.newlyUnlocked.map((id) => ({ kind: 'ballStyle' as const, id })),
+          ]);
+        }
+      }
+    },
+    []
+  );
+
+  const handleSelectBallStyle = useCallback((style: BallStyle) => {
+    if (!isBallStyleUnlocked(style, unlockedBallStylesRef.current)) return;
+    setBallStyle(style);
+    try {
+      window.localStorage.setItem(BALL_STYLE_STORAGE_KEY, style);
+    } catch {
+      // Ignore storage quota or privacy-mode errors
+    }
+  }, []);
 
   const [backgroundPreference, setBackgroundPreference] = useState<BackgroundPreference>(() => {
     if (typeof window === 'undefined') return 'random';
@@ -389,14 +545,29 @@ const App: React.FC = () => {
       return { lastCompletedDate: null, streak: 0 };
     }
   });
+  const dailyStreakRef = useRef<DailyStreakState>(dailyStreak);
+  dailyStreakRef.current = dailyStreak;
   const hasUpdatedStreakThisRoundRef = useRef<boolean>(false);
 
-  // Sync winter unlock silently if the player already reached a 3+ day streak before this update.
+  // Re-evaluate all unlock conditions retroactively on mount from saved localStorage
+  // (daily streak, best score, longest chain, highest combo) without triggering duplicate toasts.
   useEffect(() => {
-    if (dailyStreak.streak > 0) {
-      checkAndUnlockBackgrounds({ dailyStreak: dailyStreak.streak }, false);
+    const synced = syncRetroactiveUnlocksFromStorage(window.localStorage);
+    if (synced.newlyUnlockedBackgrounds.length > 0) {
+      unlockedBackgroundsRef.current = synced.unlockedBackgrounds;
+      setUnlockedBackgrounds(synced.unlockedBackgrounds);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (synced.newlyUnlockedBallStyles.length > 0) {
+      unlockedBallStylesRef.current = synced.unlockedBallStyles;
+      setUnlockedBallStyles(synced.unlockedBallStyles);
+    }
+    if (
+      synced.skullConditions.dailyStreak7Met !== skullConditionsRef.current.dailyStreak7Met ||
+      synced.skullConditions.score25000Met !== skullConditionsRef.current.score25000Met
+    ) {
+      skullConditionsRef.current = synced.skullConditions;
+      setSkullConditions(synced.skullConditions);
+    }
   }, []);
 
   const [leaderboardTab, setLeaderboardTab] = useState<GameMode>('normal');
@@ -982,16 +1153,19 @@ const App: React.FC = () => {
     if (isGameOver) {
       if (gameMode === 'daily' && timeLeft <= 0 && !hasUpdatedStreakThisRoundRef.current) {
         hasUpdatedStreakThisRoundRef.current = true;
-        setDailyStreak(prev => {
-          const updated = updateDailyStreak(prev, dailyChallengeDate);
-          try {
-            window.localStorage.setItem(DAILY_STREAK_STORAGE_KEY, JSON.stringify(updated));
-          } catch {
-            // Ignore storage quota or privacy-mode errors
-          }
-          checkAndUnlockBackgrounds({ dailyStreak: updated.streak });
-          return updated;
-        });
+        const updated = updateDailyStreak(dailyStreakRef.current, dailyChallengeDate);
+        dailyStreakRef.current = updated;
+        setDailyStreak(updated);
+        try {
+          window.localStorage.setItem(DAILY_STREAK_STORAGE_KEY, JSON.stringify(updated));
+        } catch {
+          // Ignore storage quota or privacy-mode errors
+        }
+        checkAndUnlockBackgrounds({ dailyStreak: updated.streak });
+        checkAndUnlockBallStyles({ dailyStreak: updated.streak });
+      }
+      if (score > 0) {
+        recordPlayerRecordsInStorage(window.localStorage, { roundScore: score });
       }
       const activeBoardScores = gameMode === 'daily' ? dailyHighScores : highScores;
       if (!hasSubmittedScoreThisSession && score > 0) {
@@ -1003,7 +1177,7 @@ const App: React.FC = () => {
     } else {
       setShowNameInput(false);
     }
-  }, [isGameOver, score, highScores, dailyHighScores, gameMode, dailyChallengeDate, timeLeft, hasSubmittedScoreThisSession]);
+  }, [isGameOver, score, highScores, dailyHighScores, gameMode, dailyChallengeDate, timeLeft, hasSubmittedScoreThisSession, checkAndUnlockBackgrounds, checkAndUnlockBallStyles]);
   
   useEffect(() => {
     if (isGameOver) {
@@ -1255,11 +1429,14 @@ const App: React.FC = () => {
       const nextRoundScore = scoreRef.current + currentScoreGain;
       scoreRef.current = nextRoundScore;
       setScore(prev => prev + currentScoreGain);
-      checkAndUnlockBackgrounds({
+      const unlockProgress = {
         roundScore: nextRoundScore,
         chainLength: currentChainForLogic.length,
         comboMultiplier: comboResult.triggeredOrRefreshed ? comboResult.nextState.multiplier : 1,
-      });
+      };
+      recordPlayerRecordsInStorage(window.localStorage, unlockProgress);
+      checkAndUnlockBackgrounds(unlockProgress);
+      checkAndUnlockBallStyles(unlockProgress);
       let timeBonus = 0;
       const len = currentChainForLogic.length; 
       if (len === 4) timeBonus = 2;
@@ -1328,7 +1505,7 @@ const App: React.FC = () => {
         }
       }, FALL_ANIMATION_DURATION_MS);
     }, DISSOLVE_ANIMATION_DURATION_MS);
-  }, [board, selectedBalls, ballStyle, checkPossibleMoves, triggerBoardShuffle, setScore, setTimeLeft, setBoard, isUniversalBombOnBoard, playSoundEffect]);
+  }, [board, selectedBalls, ballStyle, checkPossibleMoves, triggerBoardShuffle, setScore, setTimeLeft, setBoard, isUniversalBombOnBoard, playSoundEffect, checkAndUnlockBackgrounds, checkAndUnlockBallStyles]);
 
   useEffect(() => {
     const handleMouseUpGlobal = (e: MouseEvent) => {
@@ -1709,6 +1886,10 @@ const App: React.FC = () => {
     setLanguage(lang);
     setLanguageSelected(true);
     setShowUpdatePopup(false);
+    if (!hasShown2027PopupRef.current && isNewYearFireworksDate()) {
+      hasShown2027PopupRef.current = true;
+      setShow2027Popup(true);
+    }
   };
 
   const formatTime = (seconds: number): string => {
@@ -1727,27 +1908,43 @@ const App: React.FC = () => {
   const activeBackdropTheme = gameStarted ? (gameBoardTheme ?? findBackgroundThemeByUrl(gameBoardBackgroundUrl)) : activeMenuTheme;
   const isCustomThemedBallStyle = ballStyle === 'nintendo_png' || ballStyle === 'polityk_png' || ballStyle === 'flag2_png';
 
+  const activeUnlockToast = unlockToastQueue.length > 0 ? unlockToastQueue[0] : null;
   const activeUnlockToastTheme =
-    unlockToastQueue.length > 0 ? findBackgroundThemeById(unlockToastQueue[0]) : null;
-  const activeToastChrome = activeUnlockToastTheme
-    ? getLeaderboardChromePalette(activeUnlockToastTheme)
+    activeUnlockToast?.kind === 'background'
+      ? findBackgroundThemeById(activeUnlockToast.id)
+      : null;
+  const activeUnlockToastStyle =
+    activeUnlockToast?.kind === 'ballStyle'
+      ? findUnlockableBallStyleMeta(activeUnlockToast.id)
+      : null;
+  const activeToastChrome = activeUnlockToast
+    ? getLeaderboardChromePalette(activeUnlockToastTheme ?? activeBackdropTheme)
     : null;
 
-  const renderWithBackdrop = (content: React.ReactNode, variant: 'menu' | 'game' = 'menu') => (
+  const renderWithBackdrop = (
+    content: React.ReactNode,
+    variant: 'menu' | 'game' = 'menu',
+    showNewYearFireworks = false
+  ) => (
     <div className="relative min-h-screen w-full isolate">
       <SceneBackdrop
         imageUrl={activeBackdropUrl}
         theme={activeBackdropTheme}
         variant={variant}
       />
+      {showNewYearFireworks && <NewYearFireworks />}
       <div className="relative z-10 min-h-screen w-full">{content}</div>
-      {activeUnlockToastTheme && activeToastChrome && (
+      {activeUnlockToast && activeToastChrome && (activeUnlockToastTheme || activeUnlockToastStyle) && (
         <button
-          key={activeUnlockToastTheme.id}
+          key={`${activeUnlockToast.kind}-${activeUnlockToast.id}`}
           type="button"
           role="status"
           aria-live="polite"
-          data-testid="background-unlock-toast"
+          data-testid={
+            activeUnlockToast.kind === 'background'
+              ? 'background-unlock-toast'
+              : 'ball-style-unlock-toast'
+          }
           onClick={() => setUnlockToastQueue((prev) => prev.slice(1))}
           className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-3 px-3.5 py-2.5 rounded-2xl backdrop-blur-md text-left max-w-[calc(100vw-2rem)] animate-fadeInScaleUp cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80"
           style={{
@@ -1757,19 +1954,35 @@ const App: React.FC = () => {
             fontFamily: "'Outfit', sans-serif",
           }}
         >
-          <div
-            className="w-16 h-9 rounded-lg overflow-hidden shrink-0"
-            style={{
-              background: activeUnlockToastTheme.fallbackGradient,
-              border: `1px solid ${activeToastChrome.logo.rimColor}`,
-            }}
-          >
-            <img
-              src={activeUnlockToastTheme.url}
-              alt=""
-              className="w-full h-full object-cover"
-            />
-          </div>
+          {activeUnlockToastTheme ? (
+            <div
+              className="w-16 h-9 rounded-lg overflow-hidden shrink-0"
+              style={{
+                background: activeUnlockToastTheme.fallbackGradient,
+                border: `1px solid ${activeToastChrome.logo.rimColor}`,
+              }}
+            >
+              <img
+                src={activeUnlockToastTheme.url}
+                alt=""
+                className="w-full h-full object-cover"
+              />
+            </div>
+          ) : activeUnlockToastStyle ? (
+            <div
+              className="w-12 h-12 rounded-lg overflow-hidden shrink-0 flex items-center justify-center p-1"
+              style={{
+                background: 'rgba(10, 14, 26, 0.7)',
+                border: `1px solid ${activeToastChrome.logo.rimColor}`,
+              }}
+            >
+              <img
+                src={`/images/ball_styles/${activeUnlockToastStyle.folder}/yellow.png`}
+                alt=""
+                className="w-full h-full object-contain"
+              />
+            </div>
+          ) : null}
           <div className="min-w-0 pr-1">
             <div
               className="flex items-center gap-1.5 text-[11px] font-bold tracking-[0.08em] uppercase"
@@ -1789,14 +2002,20 @@ const App: React.FC = () => {
                 <path d="M8 11V7a4 4 0 0 1 7.6-1.7" />
               </svg>
               <span>
-                {language === 'pl' ? 'Odblokowano nowe tło!' : 'New background unlocked!'}
+                {activeUnlockToast.kind === 'background'
+                  ? language === 'pl' ? 'Odblokowano nowe tło!' : 'New background unlocked!'
+                  : language === 'pl' ? 'Odblokowano nowy styl kulek!' : 'New ball style unlocked!'}
               </span>
             </div>
             <div
               className="text-sm font-bold truncate leading-snug"
               style={{ color: activeToastChrome.nameText }}
             >
-              {language === 'pl' ? activeUnlockToastTheme.labelPl : activeUnlockToastTheme.labelEn}
+              {activeUnlockToastTheme
+                ? language === 'pl' ? activeUnlockToastTheme.labelPl : activeUnlockToastTheme.labelEn
+                : activeUnlockToastStyle
+                  ? language === 'pl' ? activeUnlockToastStyle.labelPl : activeUnlockToastStyle.labelEn
+                  : ''}
             </div>
           </div>
         </button>
@@ -1829,7 +2048,9 @@ const App: React.FC = () => {
         </div>
         <VideoCarousel theme={activeMenuTheme} />
         <footer className="absolute bottom-4 sm:bottom-6 text-xs text-slate-300/80 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">{t('welcome_footer_built_with')}</footer>
-      </div>
+      </div>,
+      'menu',
+      true
     );
   }
 
@@ -1999,8 +2220,23 @@ const App: React.FC = () => {
     } else if (currentOptionsView === 'graphics' || currentOptionsView === 'graphics_custom') {
       const styles: BallStyle[] =
         currentOptionsView === 'graphics'
-          ? ['default', 'heart', 'gemstone', 'square', 'custom_png']
-          : ['nintendo_png', 'polityk_png', 'flag_png', 'flag2_png'];
+          ? [
+              'default',
+              'heart',
+              'gemstone',
+              'square',
+              'custom_png',
+              'wolf_png',
+              'planet_png',
+              'fruit_png',
+              'skull_png',
+            ]
+          : [
+              'nintendo_png',
+              'polityk_png',
+              'flag_png',
+              'flag2_png',
+            ];
       return renderWithBackdrop(
         <BallStyleOptions
           language={language}
@@ -2010,10 +2246,12 @@ const App: React.FC = () => {
             label: t(`graphics_options_style_${style}` as any),
           }))}
           selectedStyle={ballStyle}
+          unlockedBallStyleIds={unlockedBallStyles}
+          skullConditions={skullConditions}
           activeMenuTheme={activeMenuTheme}
           pageTitle={t(currentOptionsView === 'graphics' ? 'graphics_options_page_title' : 'custom_styles_page_title')}
           backLabel={t('options_back_to_main_options_button_text')}
-          onSelectStyle={setBallStyle}
+          onSelectStyle={handleSelectBallStyle}
           onBack={() => setCurrentOptionsView('main')}
         />
       );
@@ -2179,8 +2417,14 @@ const App: React.FC = () => {
 
     return renderWithBackdrop(
       <div className="flex flex-col items-center justify-center min-h-screen text-white p-6">
+        {show2027Popup && (
+          <NewYear2027Popup onDone={() => setShow2027Popup(false)} />
+        )}
         <h1 className="mb-3 flex justify-center w-full" aria-label={t('welcome_title')}>
-          <TitleLogo theme={activeMenuTheme} variant="hero" />
+          {/* Removable one-shot decorative logo intro (main menu only) */}
+          <LogoChainOverlay>
+            <TitleLogo theme={activeMenuTheme} variant="hero" />
+          </LogoChainOverlay>
         </h1>
         <p className="text-lg sm:text-xl text-slate-200 mb-4 text-center max-w-md drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">{t('welcome_subtitle')}</p>
         {renderLeaderboardToggle(activeMenuTheme)}
@@ -2231,7 +2475,9 @@ const App: React.FC = () => {
             {t('welcome_options_button_text')}
           </SculptedButton>
         </div>
-      </div>
+      </div>,
+      'menu',
+      true
     );
   }
 

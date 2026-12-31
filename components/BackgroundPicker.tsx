@@ -208,6 +208,8 @@ const BackgroundPicker: React.FC<BackgroundPickerProps> = ({
                   <button
                     key={bg.id}
                     type="button"
+                    data-bg-id={bg.id}
+                    data-locked={isLocked ? 'true' : 'false'}
                     disabled={isLocked}
                     aria-disabled={isLocked}
                     aria-pressed={isLocked ? undefined : isSelected}
@@ -255,21 +257,18 @@ const BackgroundPicker: React.FC<BackgroundPickerProps> = ({
                           }`}
                         />
                       )}
-                      <div
-                        className={`absolute inset-0 ${
-                          isLocked
-                            ? 'bg-gradient-to-t from-black/75 via-black/45 to-black/35 flex items-center justify-center'
-                            : 'bg-gradient-to-t from-black/35 via-transparent to-transparent pointer-events-none'
-                        }`}
-                      >
-                        {isLocked && (
+                      {isLocked ? (
+                        <div
+                          data-testid={`background-padlock-${bg.id}`}
+                          className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/45 to-black/35 flex items-center justify-center"
+                          aria-hidden="true"
+                        >
                           <div
                             className="w-11 h-11 rounded-full flex items-center justify-center backdrop-blur-sm shadow-[0_6px_20px_rgba(0,0,0,0.65)]"
                             style={{
                               background: 'rgba(10, 14, 26, 0.78)',
                               border: `1px solid ${chrome.logo.rimColor}`,
                             }}
-                            aria-hidden="true"
                           >
                             <svg
                               viewBox="0 0 24 24"
@@ -284,8 +283,13 @@ const BackgroundPicker: React.FC<BackgroundPickerProps> = ({
                               <path d="M8 11V7a4 4 0 0 1 8 0v4" />
                             </svg>
                           </div>
-                        )}
-                      </div>
+                        </div>
+                      ) : (
+                        <div
+                          className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent pointer-events-none"
+                          aria-hidden="true"
+                        />
+                      )}
                     </div>
 
                     <div className="relative flex-1 flex flex-col justify-between px-3 py-2.5">

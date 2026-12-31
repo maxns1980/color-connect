@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { BackgroundTheme, SCENIC_BACKGROUNDS } from '../lib/backgrounds';
+import { UNLOCKABLE_BALL_STYLES } from '../lib/ballStyleUnlocks';
 import { getLeaderboardChromePalette } from '../lib/leaderboard';
 import { getSculptedButtonTokens } from '../lib/buttons';
 import TitleLogo from './TitleLogo';
@@ -146,7 +147,7 @@ const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
             border: `1px solid ${chrome.podiumBorder.gold}`,
           }}
         >
-          x2–x5
+          x2–x6
         </span>
       ),
       body: <p>{comboInfo}</p>,
@@ -224,6 +225,55 @@ const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                   </strong>
                   {' — '}
                   {isPl ? bg.unlockRequirement!.labelPl : bg.unlockRequirement!.labelEn}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ),
+    },
+    {
+      num: '08',
+      title: isPl ? 'Odblokowywanie stylów kulek' : 'Unlockable Ball Styles',
+      highlight: true,
+      icon: (
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          className="w-4 h-4 shrink-0"
+          fill="none"
+          stroke={chrome.scoreText.gold}
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <rect x="4" y="11" width="16" height="10" rx="2" />
+          <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+        </svg>
+      ),
+      body: (
+        <>
+          <p className="mb-1.5">
+            {isPl
+              ? '4 nowe odblokowywane style kulek (w sekcji Style Kulek) z własnymi animacjami wybuchów odblokujesz za osiągnięcia (zapisywane w przeglądarce; dla Czaszek każdy warunek zapisuje się osobno):'
+              : 'Unlock 4 new ball styles (in Ball Styles) with unique explosion effects through achievements (saved locally; each Skull condition is tracked independently):'}
+          </p>
+          <ul className="space-y-1 text-[13px] sm:text-sm">
+            {UNLOCKABLE_BALL_STYLES.map((styleMeta) => (
+              <li key={styleMeta.id} className="flex items-start gap-2">
+                <span
+                  aria-hidden="true"
+                  className="text-[10px] leading-[1.35rem] shrink-0"
+                  style={{ color: chrome.scoreText.gold }}
+                >
+                  ◆
+                </span>
+                <span>
+                  <strong className="font-semibold">
+                    {isPl ? styleMeta.labelPl : styleMeta.labelEn}
+                  </strong>
+                  {' — '}
+                  {isPl ? styleMeta.reqLabelPl : styleMeta.reqLabelEn}
                 </span>
               </li>
             ))}

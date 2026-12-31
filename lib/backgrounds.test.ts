@@ -192,3 +192,37 @@ test('getTitleLogoPalette provides tailored palettes for every scenic theme and 
   }
   assert.equal(accents.size, SCENIC_BACKGROUNDS.length);
 });
+
+test('background unlock persists through localStorage reload, becomes selectable, and never re-locks', () => {
+  const store = new Map<string, string>();
+  const storageKey = 'colorConnectUnlockedBackgrounds';
+  const prefKey = 'colorConnectBackgroundPreference';
+
+  // Initial state before unlock
+  let unlocked = parseStoredUnlockedBackgrounds(store.get(storageKey) ?? null);
+  assert.equal(isBackgroundUnlocked('cyberpunk', unlocked), false);
+  assert.equal(isBackgroundUnlocked('winter', unlocked), false);
+  assert.equal(resolveGameBackground('cyberpunk', 'default', () => 0, unlocked).theme?.id, 'cosmic-observatory');
+
+  // Unlock cyberpunk via combo x5 (and egypt via >= 4)
+  const newly = evaluateBackgroundUnlocks({ comboMultiplier: 5 }, unlocked);
+  assert.deepEqual(newly.sort(), ['cyberpunk', 'egypt']);
+  const nextUnlocked = Array.from(new Set([...unlocked, ...newly]));
+  store.set(storageKey, JSON.stringify(nextUnlocked));
+  store.set(prefKey, 'cyberpunk');
+
+  // Simulate full page reload from localStorage
+  const reloadedUnlocked = parseStoredUnlockedBackgrounds(store.get(storageKey) ?? null);
+  const reloadedPref = parseStoredBackgroundPreference(store.get(prefKey) ?? null);
+  assert.equal(reloadedPref, 'cyberpunk');
+  assert.equal(isBackgroundUnlocked('cyberpunk', reloadedUnlocked), true);
+  assert.equal(isBackgroundUnlocked('egypt', reloadedUnlocked), true);
+  assert.equal(isBackgroundUnlocked('winter', reloadedUnlocked), false);
+  assert.equal(resolveGameBackground(reloadedPref, 'default', () => 0, reloadedUnlocked).theme?.id, 'cyberpunk');
+  assert.equal(resolveMenuBackground(reloadedPref, 'ocean-grotto', reloadedUnlocked).id, 'cyberpunk');
+  // Never re-emitted after reload
+  assert.deepEqual(evaluateBackgroundUnlocks({ comboMultiplier: 5 }, reloadedUnlocked), []);
+  // Also stays unlocked on combo x6
+  assert.deepEqual(evaluateBackgroundUnlocks({ comboMultiplier: 6 }, reloadedUnlocked), []);
+});
+

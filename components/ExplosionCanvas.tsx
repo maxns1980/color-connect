@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { BOARD_COLS, BOARD_ROWS } from '../constants';
+import { BALL_COLORS, BOARD_COLS, BOARD_ROWS } from '../constants';
+import { BallColor } from '../types';
 import {
   ComboShatterEvent,
   EXPLOSION_CANVAS_BLEED_PX,
@@ -68,7 +69,13 @@ function drawHeart(ctx: CanvasRenderingContext2D, size: number) {
   ctx.closePath();
 }
 
-function drawParticle(ctx: CanvasRenderingContext2D, p: Particle, t: number) {
+function drawParticle(
+  ctx: CanvasRenderingContext2D,
+  p: Particle,
+  t: number,
+  fruitImages: Map<BallColor, HTMLImageElement>,
+  skullImages: Map<BallColor, HTMLImageElement>
+) {
   const fade = t < 0.2 ? 1 : Math.max(0, 1 - Math.pow((t - 0.2) / 0.8, 1.55));
   const scale = p.kind === 'bubble'
     ? 0.85 + Math.sin(t * Math.PI) * 0.35
@@ -256,6 +263,225 @@ function drawParticle(ctx: CanvasRenderingContext2D, p: Particle, t: number) {
       ctx.fill();
       break;
     }
+
+    case 'wolf_pack': {
+      if (p.variant === 'bone') {
+        // Cartoon mini bone
+        const len = r * 1.15;
+        const thick = r * 0.44;
+        const knob = r * 0.38;
+        ctx.fillStyle = p.color;
+        ctx.strokeStyle = p.strokeColor || '#475569';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(-len * 0.72, -thick * 0.5, len * 1.44, thick, thick * 0.45);
+        ctx.fill();
+        ctx.stroke();
+        for (const [kx, ky] of [
+          [-len * 0.75, -thick * 0.45],
+          [-len * 0.75, thick * 0.45],
+          [len * 0.75, -thick * 0.45],
+          [len * 0.75, thick * 0.45],
+        ]) {
+          ctx.beginPath();
+          ctx.arc(kx, ky, knob, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      } else if (p.variant === 'paw') {
+        // Crisp wolf paw print (central pad + 4 toe pads)
+        ctx.fillStyle = p.color;
+        ctx.strokeStyle = p.highlightColor || 'rgba(255,255,255,0.45)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.ellipse(0, r * 0.25, r * 0.62, r * 0.48, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        for (const [tx, ty, tr] of [
+          [-r * 0.64, -r * 0.28, r * 0.24],
+          [-r * 0.24, -r * 0.62, r * 0.25],
+          [r * 0.24, -r * 0.62, r * 0.25],
+          [r * 0.64, -r * 0.28, r * 0.24],
+        ]) {
+          ctx.beginPath();
+          ctx.arc(tx, ty, tr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        // Fluffy tapered fur tuft
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.moveTo(0, -r * 1.15);
+        ctx.quadraticCurveTo(r * 0.68, -r * 0.25, r * 0.34, r * 0.72);
+        ctx.quadraticCurveTo(0, r * 0.32, -r * 0.28, r * 0.92);
+        ctx.quadraticCurveTo(-r * 0.78, r * 0.1, 0, -r * 1.15);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = p.highlightColor || 'rgba(255,255,255,0.5)';
+        ctx.lineWidth = 0.8;
+        ctx.globalAlpha = fade * 0.65;
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'cosmos_ring': {
+      if (p.variant === 'ring') {
+        // Tilted glowing planetary ring with tiny planet core
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = Math.max(1.6, r * 0.28);
+        ctx.globalAlpha = fade * 0.92;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * 1.48, r * 0.52, -0.35, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = Math.max(0.8, r * 0.12);
+        ctx.globalAlpha = fade * 0.72;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * 1.12, r * 0.36, -0.35, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = p.highlightColor || '#FFFFFF';
+        ctx.globalAlpha = fade * 0.95;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(1.5, r * 0.28), 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Crisp twinkling 4-point celestial star
+        drawStar(ctx, r * 1.38, r * 0.34, 4);
+        ctx.fillStyle = p.color;
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.globalAlpha = fade * 0.92;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(1.0, r * 0.26), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'fruit_splash': {
+      if (p.variant === 'mini_fruit') {
+        const img = p.ballColor ? fruitImages.get(p.ballColor) : undefined;
+        const popScale = t < 0.14 ? 0.7 + (t / 0.14) * 0.45 : Math.max(0.45, 1.15 - (t - 0.14) * 0.65);
+        const drawSize = Math.max(6, p.size * 2.25 * popScale);
+        if (img && img.complete && img.naturalWidth > 0) {
+          ctx.drawImage(img, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+        } else {
+          // Graceful fallback before sprite image finishes decoding
+          const fallbackR = drawSize * 0.42;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(0, 0, fallbackR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#4ADE80';
+          ctx.beginPath();
+          ctx.ellipse(fallbackR * 0.25, -fallbackR * 0.85, fallbackR * 0.34, fallbackR * 0.18, -0.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.65)';
+          ctx.beginPath();
+          ctx.arc(-fallbackR * 0.28, -fallbackR * 0.28, fallbackR * 0.22, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (p.variant === 'leaf') {
+        // Fluttering fresh green leaf with central vein
+        const flutter = 0.65 + 0.35 * Math.abs(Math.cos(p.wobblePhase + t * p.wobbleSpeed));
+        ctx.scale(1, flutter);
+        ctx.beginPath();
+        ctx.moveTo(-r * 1.2, 0);
+        ctx.quadraticCurveTo(0, -r * 0.95, r * 1.25, 0);
+        ctx.quadraticCurveTo(0, r * 0.95, -r * 1.2, 0);
+        ctx.closePath();
+        ctx.fillStyle = p.color;
+        ctx.fill();
+        ctx.strokeStyle = p.strokeColor || '#14532D';
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.95, 0);
+        ctx.lineTo(r * 0.95, 0);
+        ctx.strokeStyle = '#DCFCE7';
+        ctx.lineWidth = 0.85;
+        ctx.globalAlpha = fade * 0.72;
+        ctx.stroke();
+      } else {
+        // Glossy fruit juice splash droplet oriented with velocity
+        ctx.beginPath();
+        ctx.moveTo(r * 1.48, 0);
+        ctx.quadraticCurveTo(r * 0.12, -r * 0.88, -r * 0.95, 0);
+        ctx.quadraticCurveTo(r * 0.12, r * 0.88, r * 1.48, 0);
+        ctx.closePath();
+        ctx.fillStyle = p.color;
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.globalAlpha = fade * 0.78;
+        ctx.beginPath();
+        ctx.arc(r * 0.25, -r * 0.2, Math.max(0.8, r * 0.22), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'skull_smoke': {
+      if (p.variant === 'mini_skull') {
+        const img = p.ballColor ? skullImages.get(p.ballColor) : undefined;
+        const popScale = t < 0.14 ? 0.7 + (t / 0.14) * 0.45 : Math.max(0.45, 1.15 - (t - 0.14) * 0.65);
+        const drawSize = Math.max(6, p.size * 2.28 * popScale);
+        if (img && img.complete && img.naturalWidth > 0) {
+          ctx.drawImage(img, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+        } else {
+          // Graceful fallback before sprite image finishes decoding
+          const fallbackR = drawSize * 0.4;
+          ctx.fillStyle = p.color;
+          ctx.strokeStyle = p.strokeColor || '#334155';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(0, -fallbackR * 0.1, fallbackR * 0.85, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#0F172A';
+          ctx.beginPath();
+          ctx.arc(-fallbackR * 0.3, -fallbackR * 0.12, fallbackR * 0.2, 0, Math.PI * 2);
+          ctx.arc(fallbackR * 0.3, -fallbackR * 0.12, fallbackR * 0.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (p.variant === 'smoke') {
+        // Billowing soft toxic green smoke puff that expands as it rises & fades
+        const smokeRadius = r * (0.95 + t * 0.75);
+        ctx.globalAlpha = fade * 0.62;
+        const grad = ctx.createRadialGradient(0, 0, smokeRadius * 0.12, 0, 0, smokeRadius);
+        grad.addColorStop(0, p.highlightColor || '#BBF7D0');
+        grad.addColorStop(0.45, p.color);
+        grad.addColorStop(1, 'rgba(21, 128, 61, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, smokeRadius, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Tumbling cracked bone shard / mini bone
+        const len = r * 1.1;
+        const thick = r * 0.42;
+        const knob = r * 0.36;
+        ctx.fillStyle = p.color;
+        ctx.strokeStyle = p.strokeColor || '#334155';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(-len * 0.7, -thick * 0.5, len * 1.4, thick, thick * 0.4);
+        ctx.fill();
+        ctx.stroke();
+        for (const [kx, ky] of [
+          [-len * 0.72, -thick * 0.42],
+          [-len * 0.72, thick * 0.42],
+          [len * 0.72, -thick * 0.42],
+          [len * 0.72, thick * 0.42],
+        ]) {
+          ctx.beginPath();
+          ctx.arc(kx, ky, knob, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      break;
+    }
   }
 
   ctx.restore();
@@ -390,8 +616,26 @@ const ExplosionCanvas: React.FC<ExplosionCanvasProps> = ({
   const popupsRef = useRef<ScorePopup[]>([]);
   const seenEventIdsRef = useRef<Set<string>>(new Set());
   const seenShatterIdsRef = useRef<Set<string>>(new Set());
+  const fruitImagesRef = useRef<Map<BallColor, HTMLImageElement>>(new Map());
+  const skullImagesRef = useRef<Map<BallColor, HTMLImageElement>>(new Map());
   const rafIdRef = useRef<number | null>(null);
   const lastFrameTimeRef = useRef<number>(0);
+
+  // Preload fruit and skull sprites once so mini-sprite particles render crisply from the first burst
+  useEffect(() => {
+    if (typeof Image === 'undefined') return;
+    const preloadFolder = (cache: Map<BallColor, HTMLImageElement>, folder: 'fruit' | 'skull') => {
+      for (const color of BALL_COLORS) {
+        if (cache.has(color)) continue;
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = `/images/ball_styles/${folder}/${color}.png`;
+        cache.set(color, img);
+      }
+    };
+    preloadFolder(fruitImagesRef.current, 'fruit');
+    preloadFolder(skullImagesRef.current, 'skull');
+  }, []);
 
   const boardWidth = BOARD_COLS * effectiveCellSize;
   const boardHeight = BOARD_ROWS * effectiveCellSize;
@@ -490,7 +734,7 @@ const ExplosionCanvas: React.FC<ExplosionCanvasProps> = ({
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         p.angle += p.angularVelocity * dt;
-        drawParticle(ctx, p, p.life / p.maxLife);
+        drawParticle(ctx, p, p.life / p.maxLife, fruitImagesRef.current, skullImagesRef.current);
         nextParticles.push(p);
       }
     }

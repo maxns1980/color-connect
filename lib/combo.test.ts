@@ -43,7 +43,7 @@ test('2-ball chains do not start, increment, or refresh combo', () => {
   assert.equal(twoBallDuringCombo.nextState.remainingMs, COMBO_DURATION_MS - 1500);
 });
 
-test('3+ ball chains show COMBO on 1st match, progress x2..x5, and refresh full 4s', () => {
+test('3+ ball chains show COMBO on 1st match, progress x2..x6, and refresh full 4s', () => {
   let state = createInitialComboState();
 
   // 1st chain of 3+ starts combo timer and immediately shows "COMBO" overlay + bar
@@ -89,19 +89,28 @@ test('3+ ball chains show COMBO on 1st match, progress x2..x5, and refresh full 
   const m5 = applyComboMatch(state, 6);
   state = m5.nextState;
   assert.equal(m5.appliedMultiplier, 5);
-  assert.equal(state.multiplier, COMBO_MAX_MULTIPLIER);
+  assert.equal(state.multiplier, 5);
   assert.equal(getComboDisplayText(state), 'COMBO x5');
 
-  // 6th stays capped at x5 while still incrementing count & refreshing 4s timer/bump
+  // 6th -> COMBO x6 (new max multiplier)
+  const m6 = applyComboMatch(state, 4);
+  state = m6.nextState;
+  assert.equal(COMBO_MAX_MULTIPLIER, 6);
+  assert.equal(m6.appliedMultiplier, 6);
+  assert.equal(m6.displayedLevelUp, true);
+  assert.equal(state.multiplier, COMBO_MAX_MULTIPLIER);
+  assert.equal(getComboDisplayText(state), 'COMBO x6');
+
+  // 7th stays capped at x6 while still incrementing count & refreshing 4s timer/bump
   const prevBump = state.bumpNonce;
   state = advanceComboRemaining(state, 2500);
-  const m6 = applyComboMatch(state, 3);
-  state = m6.nextState;
-  assert.equal(m6.appliedMultiplier, COMBO_MAX_MULTIPLIER);
-  assert.equal(state.count, 6);
+  const m7 = applyComboMatch(state, 3);
+  state = m7.nextState;
+  assert.equal(m7.appliedMultiplier, COMBO_MAX_MULTIPLIER);
+  assert.equal(state.count, 7);
   assert.equal(state.multiplier, COMBO_MAX_MULTIPLIER);
   assert.equal(state.remainingMs, 4000);
-  assert.equal(getComboDisplayText(state), 'COMBO x5');
+  assert.equal(getComboDisplayText(state), 'COMBO x6');
   assert.ok(state.bumpNonce > prevBump);
 });
 
@@ -132,9 +141,10 @@ test('getComboMultiplierForCount and getComboThemeColors cover all multipliers',
   assert.equal(getComboMultiplierForCount(1), 1);
   assert.equal(getComboMultiplierForCount(2), 2);
   assert.equal(getComboMultiplierForCount(5), 5);
-  assert.equal(getComboMultiplierForCount(12), 5);
+  assert.equal(getComboMultiplierForCount(6), 6);
+  assert.equal(getComboMultiplierForCount(12), 6);
 
-  for (const mult of [1, 2, 3, 4, 5]) {
+  for (const mult of [1, 2, 3, 4, 5, 6]) {
     const colors = getComboThemeColors(mult);
     assert.ok(colors.text.startsWith('#'));
     assert.ok(colors.barStart.startsWith('#'));

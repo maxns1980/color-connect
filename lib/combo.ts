@@ -1,9 +1,9 @@
 export const COMBO_MIN_CHAIN_LENGTH = 3;
 export const COMBO_DURATION_MS = 4000;
-export const COMBO_MAX_MULTIPLIER = 5;
+export const COMBO_MAX_MULTIPLIER = 6;
 
 export interface ComboState {
-  count: number; // 0 = inactive, 1 = active "COMBO" (x1), 2+ = active "COMBO x2".."COMBO x5"
+  count: number; // 0 = inactive, 1 = active "COMBO" (x1), 2+ = active "COMBO x2".."COMBO x6"
   multiplier: number; // 1..COMBO_MAX_MULTIPLIER
   remainingMs: number; // snapshot of remaining combo time
   deadlineVersion: number; // increments when timer is started or refreshed to full 4s
@@ -38,7 +38,7 @@ export function createInitialComboState(): ComboState {
 
 /**
  * Computes the score multiplier for a given combo connection count.
- * 1st valid chain (count=1) -> x1, 2nd -> x2, 3rd -> x3, 4th -> x4, 5th+ -> x5.
+ * 1st valid chain (count=1) -> x1, 2nd -> x2, 3rd -> x3, 4th -> x4, 5th -> x5, 6th+ -> x6.
  */
 export function getComboMultiplierForCount(count: number): number {
   if (count <= 1) return 1;
@@ -46,7 +46,7 @@ export function getComboMultiplierForCount(count: number): number {
 }
 
 /**
- * Returns true if the combo overlay text ("COMBO", "COMBO x2" .. "COMBO x5") should be visible.
+ * Returns true if the combo overlay text ("COMBO", "COMBO x2" .. "COMBO x6") should be visible.
  */
 export function isComboOverlayVisible(state: ComboState): boolean {
   return state.count >= 1 && state.remainingMs > 0;
@@ -55,7 +55,7 @@ export function isComboOverlayVisible(state: ComboState): boolean {
 /**
  * Formats the diagonal COMBO overlay label:
  * - 1st 3+ chain -> "COMBO"
- * - 2nd+ 3+ chain -> "COMBO x2" .. "COMBO x5"
+ * - 2nd+ 3+ chain -> "COMBO x2" .. "COMBO x6"
  */
 export function getComboDisplayText(state: ComboState): string {
   if (state.multiplier >= 2) {
@@ -74,7 +74,7 @@ export function isComboBarVisible(state: ComboState): boolean {
 /**
  * Pure transition when the player completes a chain match.
  * - Chains shorter than 3 balls never start, increment, or refresh combo, and use x1 scoring.
- * - Chains of 3+ balls start combo (count=1, x1, 4s timer) or increment it (count+1, x2..x5, reset 4s timer).
+ * - Chains of 3+ balls start combo (count=1, x1, 4s timer) or increment it (count+1, x2..x6, reset 4s timer).
  */
 export function applyComboMatch(
   state: ComboState,
@@ -144,7 +144,17 @@ export function expireComboState(state: ComboState): ComboState {
  * Returns the visual color palette matching the current combo multiplier level.
  */
 export function getComboThemeColors(multiplier: number): ComboThemeColors {
-  if (multiplier >= 5) {
+  if (multiplier >= 6) {
+    return {
+      text: '#FFFFFF',
+      stroke: '#4A044E',
+      glow: '#E879F9',
+      barStart: '#FDE047',
+      barEnd: '#E879F9',
+      particles: ['#FFFFFF', '#FEF08A', '#F0ABFC', '#E879F9', '#38BDF8'],
+    };
+  }
+  if (multiplier === 5) {
     return {
       text: '#FEF08A',
       stroke: '#831843',

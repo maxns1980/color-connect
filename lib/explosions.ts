@@ -1,4 +1,4 @@
-import { BOARD_COLS, BOARD_ROWS } from '../constants';
+import { BALL_COLORS, BOARD_COLS, BOARD_ROWS } from '../constants';
 import { BallColor, BallStyle } from '../types';
 
 export type ExplosionTier = 'small' | 'medium' | 'large' | 'bomb';
@@ -12,7 +12,11 @@ export type ExplosionStyleKind =
   | 'arcade_star'
   | 'neon_spark'
   | 'ribbon'
-  | 'droplet';
+  | 'droplet'
+  | 'wolf_pack'
+  | 'cosmos_ring'
+  | 'fruit_splash'
+  | 'skull_smoke';
 
 export interface ExplosionColorPalette {
   core: string;
@@ -63,6 +67,8 @@ export interface Particle {
   wobbleSpeed: number;
   alignToVelocity?: boolean;
   isBrightCore?: boolean;
+  variant?: 'fur' | 'paw' | 'bone' | 'star' | 'ring' | 'juice' | 'leaf' | 'mini_fruit' | 'mini_skull' | 'smoke';
+  ballColor?: BallColor;
 }
 
 export interface Shockwave {
@@ -189,6 +195,14 @@ export function getExplosionStyleKind(ballStyle: BallStyle | string): ExplosionS
       return 'ribbon';
     case 'flag2_png':
       return 'droplet';
+    case 'wolf_png':
+      return 'wolf_pack';
+    case 'planet_png':
+      return 'cosmos_ring';
+    case 'fruit_png':
+      return 'fruit_splash';
+    case 'skull_png':
+      return 'skull_smoke';
     default:
       return 'bubble';
   }
@@ -248,8 +262,56 @@ function pickPaletteColor(palette: ExplosionColorPalette, kind: ExplosionStyleKi
     const neonChoices = [palette.core, palette.light, palette.accent, palette.main, '#FFFFFF'];
     return neonChoices[index % neonChoices.length];
   }
+  if (kind === 'wolf_pack') {
+    const variant = getThemeVariant(kind, index);
+    if (variant === 'bone') return '#F5F0E1';
+    if (variant === 'paw') return index % 2 === 0 ? palette.dark : palette.main;
+    const furChoices = [palette.main, palette.light, palette.core, palette.dark];
+    return furChoices[index % furChoices.length];
+  }
+  if (kind === 'cosmos_ring') {
+    const cosmosChoices = [palette.light, '#FEF08A', '#FFFFFF', palette.accent, palette.main];
+    return cosmosChoices[index % cosmosChoices.length];
+  }
+  if (kind === 'fruit_splash') {
+    const variant = getThemeVariant(kind, index);
+    if (variant === 'leaf') {
+      const leafChoices = ['#4ADE80', '#22C55E', '#84CC16', '#16A34A'];
+      return leafChoices[index % leafChoices.length];
+    }
+    const juiceChoices = [palette.main, palette.light, palette.core, palette.accent];
+    return juiceChoices[index % juiceChoices.length];
+  }
+  if (kind === 'skull_smoke') {
+    const variant = getThemeVariant(kind, index);
+    if (variant === 'smoke') {
+      const smokeChoices = ['#4ADE80', '#22C55E', '#86EFAC', '#15803D'];
+      return smokeChoices[index % smokeChoices.length];
+    }
+    const boneChoices = ['#F8FAFC', '#EDE9D5', '#D6D3C1', '#FFFFFF'];
+    return boneChoices[index % boneChoices.length];
+  }
   const choices = [palette.main, palette.light, palette.main, palette.core, palette.accent, palette.dark];
   return choices[index % choices.length];
+}
+
+function getThemeVariant(kind: ExplosionStyleKind, index: number): Particle['variant'] | undefined {
+  switch (kind) {
+    case 'wolf_pack':
+      return index % 5 === 0 ? 'bone' : index % 5 === 2 ? 'paw' : 'fur';
+    case 'cosmos_ring':
+      return index % 3 === 0 ? 'ring' : 'star';
+    case 'fruit_splash':
+      if (index % 5 === 0) return 'leaf';
+      if (index % 5 === 2 || index % 5 === 4) return 'mini_fruit';
+      return 'juice';
+    case 'skull_smoke':
+      if (index % 5 === 0 || index % 5 === 3) return 'smoke';
+      if (index % 5 === 1 || index % 5 === 4) return 'mini_skull';
+      return 'bone';
+    default:
+      return undefined;
+  }
 }
 
 function getPhysicsProfile(kind: ExplosionStyleKind, scaleFactor: number) {
@@ -281,6 +343,18 @@ function getPhysicsProfile(kind: ExplosionStyleKind, scaleFactor: number) {
     case 'droplet':
       // Liquid/glass droplets: sleek splash arc with stronger gravity
       return { speedMin: 95 * scaleFactor, speedMax: 255 * scaleFactor, gravity: 510, drag: 1.5, sizeMin: 4.5, sizeMax: 10.5 };
+    case 'wolf_pack':
+      // Fluffy fur tufts, paws & tumbling bones: energetic playful burst
+      return { speedMin: 82 * scaleFactor, speedMax: 235 * scaleFactor, gravity: 280, drag: 2.35, sizeMin: 6, sizeMax: 13 };
+    case 'cosmos_ring':
+      // Zero-gravity floating stars and tilted planetary rings
+      return { speedMin: 65 * scaleFactor, speedMax: 215 * scaleFactor, gravity: 25, drag: 2.1, sizeMin: 6, sizeMax: 13.5 };
+    case 'fruit_splash':
+      // Juicy splash droplets and fluttering fresh leaves
+      return { speedMin: 95 * scaleFactor, speedMax: 260 * scaleFactor, gravity: 430, drag: 1.85, sizeMin: 5, sizeMax: 12 };
+    case 'skull_smoke':
+      // Tumbling bone shards mixed with billowing rising green smoke
+      return { speedMin: 58 * scaleFactor, speedMax: 205 * scaleFactor, gravity: 210, drag: 2.5, sizeMin: 6.5, sizeMax: 14 };
   }
 }
 
@@ -393,50 +467,104 @@ export function createBurstEffect(
       const speed = randomBetween(rng, profile.speedMin, profile.speedMax);
       const lifeJitter = randomBetween(rng, 0.72, 1.0);
       const particleColor = pickPaletteColor(palette, styleKind, i);
+      const variant = getThemeVariant(styleKind, i);
 
       // Add a crisp vertical kick for heart / ribbon / crystal bursts so motion feels juicy
       const upwardBias =
         styleKind === 'bubble'
           ? randomBetween(rng, 10, 45)
-          : styleKind === 'heart' || styleKind === 'ribbon'
-            ? randomBetween(rng, 25, 75)
-            : randomBetween(rng, 10, 50);
+          : styleKind === 'skull_smoke' && variant === 'smoke'
+            ? randomBetween(rng, 45, 95)
+            : styleKind === 'heart' || styleKind === 'ribbon'
+              ? randomBetween(rng, 25, 75)
+              : randomBetween(rng, 10, 50);
+
+      const particleGravity =
+        styleKind === 'skull_smoke'
+          ? variant === 'smoke'
+            ? -115 * randomBetween(rng, 0.8, 1.2)
+            : variant === 'mini_skull'
+              ? 360 * randomBetween(rng, 0.85, 1.15)
+              : 430 * randomBetween(rng, 0.85, 1.15)
+          : styleKind === 'fruit_splash' && variant === 'leaf'
+            ? 190 * randomBetween(rng, 0.85, 1.15)
+            : styleKind === 'fruit_splash' && variant === 'mini_fruit'
+              ? 390 * randomBetween(rng, 0.85, 1.15)
+              : profile.gravity * randomBetween(rng, 0.85, 1.15);
+
+      const particleDrag =
+        styleKind === 'skull_smoke' && variant === 'smoke'
+          ? 3.1
+          : styleKind === 'skull_smoke' && variant === 'mini_skull'
+            ? 1.75
+            : styleKind === 'fruit_splash' && variant === 'leaf'
+              ? 3.0
+              : styleKind === 'fruit_splash' && variant === 'mini_fruit'
+                ? 1.7
+                : profile.drag;
 
       particles.push({
         x: bx + Math.cos(angle) * randomBetween(rng, 0, effectiveCellSize * 0.16),
         y: by + Math.sin(angle) * randomBetween(rng, 0, effectiveCellSize * 0.16),
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed - upwardBias,
-        gravity: profile.gravity * randomBetween(rng, 0.85, 1.15),
-        drag: profile.drag,
+        gravity: particleGravity,
+        drag: particleDrag,
         size:
           randomBetween(rng, profile.sizeMin, profile.sizeMax) *
           (0.84 + 0.18 * cellScale) *
-          (tier === 'small' ? 0.88 : tier === 'large' ? 1.12 : 1),
+          (tier === 'small' ? 0.88 : tier === 'large' ? 1.12 : 1) *
+          (variant === 'smoke'
+            ? 1.32
+            : variant === 'ring'
+              ? 1.15
+              : variant === 'mini_skull'
+                ? 1.22
+                : variant === 'mini_fruit'
+                  ? 1.18
+                  : 1),
         angle: styleKind === 'neon_spark' ? angle : randomBetween(rng, 0, Math.PI * 2),
         angularVelocity:
-          styleKind === 'bubble'
+          styleKind === 'bubble' || variant === 'smoke'
             ? randomBetween(rng, -2, 2)
-            : styleKind === 'crystal' || styleKind === 'pixel'
+            : styleKind === 'crystal' || styleKind === 'pixel' || variant === 'bone'
               ? randomBetween(rng, -13, 13)
-              : randomBetween(rng, -9, 9),
+              : variant === 'mini_fruit' || variant === 'mini_skull'
+                ? randomBetween(rng, -7, 7)
+                : randomBetween(rng, -9, 9),
         life: 0,
         maxLife: baseDurationSec * lifeJitter,
         color: particleColor,
         strokeColor:
           styleKind === 'pixel'
             ? '#09090B'
-            : ball.color === 'black'
-              ? '#CBD5E1'
-              : styleKind === 'crystal'
-                ? '#FFFFFF'
-                : palette.dark,
-        highlightColor: palette.core,
+            : variant === 'bone'
+              ? '#475569'
+              : variant === 'leaf'
+                ? '#14532D'
+                : variant === 'smoke'
+                  ? '#14532D'
+                  : ball.color === 'black'
+                    ? '#CBD5E1'
+                    : styleKind === 'crystal'
+                      ? '#FFFFFF'
+                      : palette.dark,
+        highlightColor:
+          variant === 'smoke'
+            ? '#BBF7D0'
+            : variant === 'ring'
+              ? '#FFFFFF'
+              : palette.core,
         kind: styleKind,
         wobblePhase: randomBetween(rng, 0, Math.PI * 2),
         wobbleSpeed: randomBetween(rng, 10, 18),
-        alignToVelocity: styleKind === 'neon_spark' || styleKind === 'droplet',
-        isBrightCore: styleKind === 'crystal' && i % 4 === 0,
+        alignToVelocity:
+          styleKind === 'neon_spark' ||
+          styleKind === 'droplet' ||
+          (styleKind === 'fruit_splash' && variant === 'juice'),
+        isBrightCore: (styleKind === 'crystal' || styleKind === 'cosmos_ring') && i % 4 === 0,
+        variant,
+        ballColor: variant === 'mini_fruit' || variant === 'mini_skull' ? ball.color : undefined,
       });
     }
 
@@ -653,29 +781,63 @@ export function createComboShatterEffect(
     const speed = randomBetween(rng, profile.speedMin * 0.75, profile.speedMax * 0.95);
     const color = palette[i % palette.length];
 
+    const variant = getThemeVariant(styleKind, i);
+    const shatterColor =
+      styleKind === 'skull_smoke' && variant === 'smoke'
+        ? (i % 4 === 0 ? '#86EFAC' : '#22C55E')
+        : styleKind === 'skull_smoke' && variant === 'bone'
+          ? '#F5F0E1'
+          : styleKind === 'fruit_splash' && variant === 'leaf'
+            ? '#4ADE80'
+            : color;
+
     particles.push({
       x,
       y,
       vx: Math.cos(outAngle) * speed,
       vy: Math.sin(outAngle) * speed - randomBetween(rng, 25, 70),
-      gravity: profile.gravity * 0.85,
+      gravity: styleKind === 'skull_smoke' && variant === 'smoke' ? -110 : profile.gravity * 0.85,
       drag: profile.drag,
-      size: randomBetween(rng, 4.5, 10.5) * (0.86 + 0.16 * cellScale),
+      size:
+        randomBetween(rng, 4.5, 10.5) *
+        (0.86 + 0.16 * cellScale) *
+        (variant === 'smoke'
+          ? 1.28
+          : variant === 'mini_skull'
+            ? 1.22
+            : variant === 'mini_fruit'
+              ? 1.18
+              : 1),
       angle: styleKind === 'neon_spark' ? outAngle : randomBetween(rng, 0, Math.PI * 2),
       angularVelocity:
-        styleKind === 'bubble'
+        styleKind === 'bubble' || variant === 'smoke'
           ? randomBetween(rng, -2.5, 2.5)
           : randomBetween(rng, -11, 11),
       life: 0,
       maxLife: randomBetween(rng, 0.44, 0.59),
-      color,
-      strokeColor: styleKind === 'pixel' ? '#09090B' : '#FFFFFF',
+      color: shatterColor,
+      strokeColor:
+        styleKind === 'pixel'
+          ? '#09090B'
+          : variant === 'bone'
+            ? '#475569'
+            : variant === 'leaf'
+              ? '#14532D'
+              : '#FFFFFF',
       highlightColor: '#FFFFFF',
       kind: styleKind,
       wobblePhase: randomBetween(rng, 0, Math.PI * 2),
       wobbleSpeed: randomBetween(rng, 10, 18),
-      alignToVelocity: styleKind === 'neon_spark' || styleKind === 'droplet',
-      isBrightCore: styleKind === 'crystal' && i % 4 === 0,
+      alignToVelocity:
+        styleKind === 'neon_spark' ||
+        styleKind === 'droplet' ||
+        (styleKind === 'fruit_splash' && variant === 'juice'),
+      isBrightCore: (styleKind === 'crystal' || styleKind === 'cosmos_ring') && i % 4 === 0,
+      variant,
+      ballColor:
+        variant === 'mini_fruit' || variant === 'mini_skull'
+          ? BALL_COLORS[i % BALL_COLORS.length]
+          : undefined,
     });
   }
 

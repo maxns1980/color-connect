@@ -331,6 +331,37 @@
       animation-fill-mode: forwards;
       transform-origin: left center;
     }
+
+    @keyframes newYear2027Pop {
+      0% {
+        opacity: 0;
+        transform: scale(0.28);
+      }
+      16% {
+        opacity: 0.62;
+        transform: scale(1.16);
+      }
+      28% {
+        opacity: 0.56;
+        transform: scale(0.98);
+      }
+      44% {
+        opacity: 0.58;
+        transform: scale(1.04);
+      }
+      72% {
+        opacity: 0.52;
+        transform: scale(1);
+      }
+      100% {
+        opacity: 0;
+        transform: scale(1.22);
+      }
+    }
+
+    .animate-newYear2027Pop {
+      animation: newYear2027Pop 2350ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
   </style>
 </head>
 <body class="min-h-screen bg-slate-900">

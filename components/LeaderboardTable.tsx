@@ -159,7 +159,8 @@ const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
         {isCompact && title && (
           <div className="relative mb-3 text-center">
             <h2
-              className="text-lg sm:text-xl font-extrabold tracking-[0.12em] uppercase"
+              title={title}
+              className="h-7 leading-7 text-base sm:text-lg font-extrabold tracking-[0.1em] uppercase whitespace-nowrap truncate"
               style={{
                 background: `linear-gradient(180deg, ${chrome.logo.textTop} 0%, ${chrome.logo.textBottom} 100%)`,
                 WebkitBackgroundClip: 'text',
@@ -197,13 +198,17 @@ const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
 
         {visibleEntries.length === 0 ? (
           <div
-            className="relative py-8 text-center text-sm sm:text-base font-medium"
+            className={`relative ${
+              isCompact ? 'h-[144px] flex items-center justify-center px-2 overflow-hidden' : 'py-8'
+            } text-center text-sm sm:text-base font-medium`}
             style={{ color: errorMessage ? '#FDA4AF' : chrome.dateText }}
           >
-            {isLoading ? loadingText : errorMessage ? errorMessage : emptyText}
+            <span className={isCompact ? 'line-clamp-3' : undefined}>
+              {isLoading ? loadingText : errorMessage ? errorMessage : emptyText}
+            </span>
           </div>
         ) : (
-          <ol className={`relative ${isCompact ? 'space-y-1.5' : 'space-y-1'}`}>
+          <ol className={`relative ${isCompact ? 'h-[144px] flex flex-col gap-1.5' : 'space-y-1'}`}>
             {visibleEntries.map((entry, index) => {
               const rank = index + 1;
               const tier = getRankTier(rank);
@@ -214,12 +219,12 @@ const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
               return (
                 <li
                   key={`${rank}-${entry.name}-${entry.score}-${entry.date}`}
-                  className={`relative ${!isCompact && rank === 3 && visibleEntries.length > 3 ? 'mb-1.5' : ''}`}
+                  className={`relative ${isCompact ? 'h-[44px] shrink-0' : ''} ${!isCompact && rank === 3 && visibleEntries.length > 3 ? 'mb-1.5' : ''}`}
                 >
                   <div
                     className={`grid ${
                       isCompact
-                        ? 'grid-cols-[34px_minmax(0,1fr)_auto] gap-2.5 px-2.5 py-1.5'
+                        ? 'h-full grid-cols-[34px_minmax(0,1fr)_96px] sm:grid-cols-[34px_minmax(0,1fr)_108px] gap-2.5 px-2.5 overflow-hidden'
                         : isPodium
                           ? 'grid-cols-[40px_minmax(0,1fr)_auto] gap-2.5 sm:gap-3 px-2 sm:px-3 py-1.5 sm:py-2'
                           : 'grid-cols-[40px_minmax(0,1fr)_auto] gap-2.5 sm:gap-3 px-2 sm:px-3 py-1.5'
@@ -260,7 +265,7 @@ const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
                     {/* Player name + quiet unboxed date */}
                     <div className="min-w-0 flex flex-col sm:flex-row sm:items-baseline sm:gap-2.5 justify-center sm:justify-start text-left">
                       <span
-                        className={`truncate leading-tight ${
+                        className={`block w-full truncate leading-tight ${
                           isCompact
                             ? 'text-[15px] font-semibold'
                             : rank === 1
@@ -285,11 +290,12 @@ const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
                     </div>
 
                     {/* Score column: right-aligned tabular Outfit numeral */}
-                    <div className="text-right shrink-0 pl-2">
+                    <div className="min-w-0 text-right shrink-0 pl-2">
                       <span
-                        className={`tabular-nums leading-none whitespace-nowrap tracking-[0.02em] ${
+                        title={formattedScore}
+                        className={`block tabular-nums leading-none whitespace-nowrap tracking-[0.02em] ${
                           isCompact
-                            ? 'text-base font-bold'
+                            ? 'text-base font-bold truncate'
                             : rank === 1
                               ? 'text-lg sm:text-[21px] font-extrabold'
                               : isPodium
@@ -322,6 +328,15 @@ const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
                 </li>
               );
             })}
+            {isCompact &&
+              Array.from({ length: Math.max(0, 3 - visibleEntries.length) }).map((_, idx) => (
+                <li
+                  key={`placeholder-${idx}`}
+                  aria-hidden="true"
+                  className="h-[44px] shrink-0 rounded-xl border border-transparent"
+                  style={{ background: 'rgba(255, 255, 255, 0.02)' }}
+                />
+              ))}
           </ol>
         )}
       </div>
