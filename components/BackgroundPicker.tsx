@@ -259,7 +259,7 @@ const BackgroundPicker: React.FC<BackgroundPickerProps> = ({
                         className={`absolute inset-0 ${
                           isLocked
                             ? 'bg-gradient-to-t from-black/75 via-black/45 to-black/35 flex items-center justify-center'
-                            : 'bg-gradient-to-t from-black/55 via-transparent to-transparent'
+                            : 'bg-gradient-to-t from-black/35 via-transparent to-transparent pointer-events-none'
                         }`}
                       >
                         {isLocked && (
