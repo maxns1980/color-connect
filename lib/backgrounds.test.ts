@@ -137,22 +137,22 @@ test('background unlock rules match exact requirements and persist safely', () =
   // Just below thresholds -> nothing unlocks
   assert.deepEqual(
     evaluateBackgroundUnlocks(
-      { roundScore: 4999, chainLength: 6, comboMultiplier: 2, dailyStreak: 2 },
+      { roundScore: 9999, chainLength: 6, comboMultiplier: 3, dailyStreak: 2 },
       []
     ),
     []
   );
 
   // Exact thresholds unlock individually
-  assert.deepEqual(evaluateBackgroundUnlocks({ roundScore: 5000 }, []), ['forest']);
-  assert.deepEqual(evaluateBackgroundUnlocks({ roundScore: 10000 }, ['forest']), ['cosmos']);
+  assert.deepEqual(evaluateBackgroundUnlocks({ roundScore: 10000 }, []), ['cosmos']);
+  assert.deepEqual(evaluateBackgroundUnlocks({ roundScore: 15000 }, ['cosmos']), ['forest']);
   assert.deepEqual(evaluateBackgroundUnlocks({ chainLength: 7 }, []), ['ocean']);
-  assert.deepEqual(evaluateBackgroundUnlocks({ comboMultiplier: 3 }, []), ['egypt']);
+  assert.deepEqual(evaluateBackgroundUnlocks({ comboMultiplier: 4 }, []), ['egypt']);
   assert.deepEqual(evaluateBackgroundUnlocks({ comboMultiplier: 5 }, ['egypt']), ['cyberpunk']);
   assert.deepEqual(evaluateBackgroundUnlocks({ dailyStreak: 3 }, []), ['winter']);
 
   // Already unlocked ids are not re-emitted
-  assert.deepEqual(evaluateBackgroundUnlocks({ roundScore: 10000 }, ['forest', 'cosmos']), []);
+  assert.deepEqual(evaluateBackgroundUnlocks({ roundScore: 15000 }, ['forest', 'cosmos']), []);
 
   // Safe localStorage parsing (drops unknown/classic/duplicate values)
   assert.deepEqual(parseStoredUnlockedBackgrounds(null), []);

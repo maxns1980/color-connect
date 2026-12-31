@@ -18,14 +18,14 @@ const UPDATE_RELEASES: readonly UpdateRelease[] = [
     featured: true,
     pl: [
       '6 nowych szerokich teł do odblokowania osiągnięciami (6 starych teł zostaje otwartych od razu)',
-      'Las: 5 000 pkt w jednej rundzie • Ocean: łańcuch 7+ kulek • Egipt: Combo x3 • Zima: seria 3 dni w Wyzwaniu Dnia • Kosmos: 10 000 pkt w jednej rundzie • Cyberpunk: Combo x5',
+      'Las: 15 000 pkt w jednej rundzie • Ocean: łańcuch 7+ kulek • Egipt: Combo x4 • Zima: seria 3 dni w Wyzwaniu Dnia • Kosmos: 10 000 pkt w jednej rundzie • Cyberpunk: Combo x5',
       'Zablokowane tła mają kłódkę i opis warunku — nie można ich wybrać ani wylosować przed odblokowaniem',
       'Odblokowania zapisują się w localStorage i wyświetlają krótkie powiadomienie o nowym tle',
       'Zaktualizowana instrukcja gry „Jak grać” z listą warunków odblokowania',
     ],
     en: [
       '6 widescreen backgrounds now unlock through achievements (the 6 classic themes remain open)',
-      'Enchanted Forest: 5,000 pts in one round • Ocean: 7+ ball chain • Egypt: Combo x3 • Winter: 3-day Daily Challenge streak • Cosmos: 10,000 pts in one round • Cyberpunk: Combo x5',
+      'Enchanted Forest: 15,000 pts in one round • Ocean: 7+ ball chain • Egypt: Combo x4 • Winter: 3-day Daily Challenge streak • Cosmos: 10,000 pts in one round • Cyberpunk: Combo x5',
       'Locked themes show a padlock and unlock requirement and cannot be selected or randomly picked until earned',
       'Unlocks are saved in localStorage and trigger a brief notification banner when earned',
       'Updated "How to Play" instructions with all unlock requirements',
