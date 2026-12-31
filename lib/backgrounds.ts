@@ -139,7 +139,7 @@ export const SCENIC_BACKGROUNDS: readonly BackgroundTheme[] = [
   },
   {
     id: 'cyberpunk',
-    url: '/assets/aistudio/tlo-cyberpunk_0a6204ec.jpg',
+    url: '/images/backgrounds/cyberpunk.jpg',
     labelEn: 'Cyberpunk',
     labelPl: 'Cyberpunk',
     descEn: 'Rain-soaked neon alley lit by magenta and cyan signs.',
@@ -157,7 +157,7 @@ export const SCENIC_BACKGROUNDS: readonly BackgroundTheme[] = [
   },
   {
     id: 'cosmos',
-    url: '/assets/aistudio/tlo-kosmos_57034698.jpg',
+    url: '/images/backgrounds/cosmos.jpg',
     labelEn: 'Cosmos',
     labelPl: 'Kosmos',
     descEn: 'Deep galaxy framed by ringed planets and violet nebulae.',
@@ -175,7 +175,7 @@ export const SCENIC_BACKGROUNDS: readonly BackgroundTheme[] = [
   },
   {
     id: 'forest',
-    url: '/assets/aistudio/tlo-las_10cb9cec.jpg',
+    url: '/images/backgrounds/forest.jpg',
     labelEn: 'Enchanted Forest',
     labelPl: 'Las',
     descEn: 'Misty night grove with glowing mushrooms and fireflies.',
@@ -193,7 +193,7 @@ export const SCENIC_BACKGROUNDS: readonly BackgroundTheme[] = [
   },
   {
     id: 'ocean',
-    url: '/assets/aistudio/tlo-ocean_3dca4ab6.jpg',
+    url: '/images/backgrounds/ocean.jpg',
     labelEn: 'Ocean',
     labelPl: 'Ocean',
     descEn: 'Sunlit coral reef glowing beneath turquoise ocean rays.',
@@ -211,7 +211,7 @@ export const SCENIC_BACKGROUNDS: readonly BackgroundTheme[] = [
   },
   {
     id: 'egypt',
-    url: '/assets/aistudio/tlo-egipt_96dabd91.jpg',
+    url: '/images/backgrounds/egypt.jpg',
     labelEn: 'Egypt',
     labelPl: 'Egipt',
     descEn: 'Ancient temple columns overlooking a golden Nile sunset.',
@@ -229,7 +229,7 @@ export const SCENIC_BACKGROUNDS: readonly BackgroundTheme[] = [
   },
   {
     id: 'winter',
-    url: '/assets/aistudio/tlo-zima_80c05b63.jpg',
+    url: '/images/backgrounds/winter.jpg',
     labelEn: 'Winter',
     labelPl: 'Zima',
     descEn: 'Snowy alpine village under glowing northern lights.',

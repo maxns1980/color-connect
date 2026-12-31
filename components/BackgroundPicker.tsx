@@ -248,10 +248,10 @@ const BackgroundPicker: React.FC<BackgroundPickerProps> = ({
                           onError={() =>
                             setFailedIds((prev) => ({ ...prev, [bg.id]: true }))
                           }
-                          className={`w-full h-full object-cover object-center transition-transform duration-300 ${
+                          className={`w-full h-full object-cover object-center transition-all duration-300 ${
                             isLocked
-                              ? 'grayscale-[0.6] brightness-[0.45] scale-[1.01]'
-                              : 'group-hover:scale-105'
+                              ? 'blur-[3px] grayscale-[0.6] brightness-[0.45] scale-[1.04]'
+                              : 'blur-0 group-hover:scale-105'
                           }`}
                         />
                       )}

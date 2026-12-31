@@ -36,12 +36,12 @@ test('catalog defines 12 unique scenic backgrounds (6 classic + 6 widescreen)', 
   }
 
   const expectedNewUrls: Record<string, string> = {
-    cyberpunk: '/assets/aistudio/tlo-cyberpunk_0a6204ec.jpg',
-    cosmos: '/assets/aistudio/tlo-kosmos_57034698.jpg',
-    forest: '/assets/aistudio/tlo-las_10cb9cec.jpg',
-    ocean: '/assets/aistudio/tlo-ocean_3dca4ab6.jpg',
-    egypt: '/assets/aistudio/tlo-egipt_96dabd91.jpg',
-    winter: '/assets/aistudio/tlo-zima_80c05b63.jpg',
+    cyberpunk: '/images/backgrounds/cyberpunk.jpg',
+    cosmos: '/images/backgrounds/cosmos.jpg',
+    forest: '/images/backgrounds/forest.jpg',
+    ocean: '/images/backgrounds/ocean.jpg',
+    egypt: '/images/backgrounds/egypt.jpg',
+    winter: '/images/backgrounds/winter.jpg',
   };
   for (const [id, url] of Object.entries(expectedNewUrls)) {
     const bg = SCENIC_BACKGROUNDS.find((b) => b.id === id);
@@ -50,9 +50,7 @@ test('catalog defines 12 unique scenic backgrounds (6 classic + 6 widescreen)', 
   }
 
   for (const bg of SCENIC_BACKGROUNDS) {
-    assert.ok(
-      bg.url.startsWith('/images/backgrounds/') || bg.url.startsWith('/assets/aistudio/')
-    );
+    assert.ok(bg.url.startsWith('/images/backgrounds/'));
     assert.ok(bg.labelEn.length > 0 && bg.labelPl.length > 0);
     assert.ok(bg.descEn.length > 0 && bg.descPl.length > 0);
   }
@@ -104,11 +102,11 @@ test('resolveGameBackground uses pinned or random unlocked theme for standard st
   // Once unlocked, it can be pinned and randomly picked
   const unlockedPinned = resolveGameBackground('cyberpunk', 'default', () => 0, ['cyberpunk']);
   assert.equal(unlockedPinned.theme?.id, 'cyberpunk');
-  assert.equal(unlockedPinned.url, '/assets/aistudio/tlo-cyberpunk_0a6204ec.jpg');
+  assert.equal(unlockedPinned.url, '/images/backgrounds/cyberpunk.jpg');
 
   const randomized = resolveGameBackground('random', 'gemstone', () => 0.99, ['winter']);
   assert.equal(randomized.theme?.id, 'winter');
-  assert.equal(randomized.url, '/assets/aistudio/tlo-zima_80c05b63.jpg');
+  assert.equal(randomized.url, '/images/backgrounds/winter.jpg');
 });
 
 test('getNextScenicBackgroundId cycles only through unlocked backgrounds', () => {
@@ -123,7 +121,7 @@ test('getNextScenicBackgroundId cycles only through unlocked backgrounds', () =>
     'winter'
   );
   assert.equal(
-    getNextScenicBackgroundId('/assets/aistudio/tlo-zima_80c05b63.jpg', 'random', ['winter']),
+    getNextScenicBackgroundId('/images/backgrounds/winter.jpg', 'random', ['winter']),
     SCENIC_BACKGROUNDS[0].id
   );
 });
