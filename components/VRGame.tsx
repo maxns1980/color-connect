@@ -65,7 +65,7 @@ const allTranslations = {
   welcome_instructions_button_text: { en: "How to Play", pl: "Jak Grać?" },
   welcome_options_button_text: { en: "Options", pl: "Opcje" }, 
   welcome_full_leaderboard_button_text: { en: "Full Leaderboard", pl: "Pełna Tablica Wyników"},
-  welcome_top_scores_title: { en: `Top 3 Wyniki`, pl: `Top 3 Wyniki` },
+  welcome_top_scores_title: { en: `TOP 3 HIGH SCORES`, pl: `TOP 3 HIGH SCORES` },
   welcome_score_label: { en: "Score", pl: "Wynik" }, 
   welcome_date_label: { en: "Date", pl: "Data" }, 
   welcome_no_high_scores: { en: "No high scores yet. Be the first!", pl: "Brak najlepszych wyników. Bądź pierwszy!" },

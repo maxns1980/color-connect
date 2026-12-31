@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import GameBoard from './components/GameBoard';
 import BallCell from './components/BallCell';
 import SceneBackdrop from './components/SceneBackdrop';
@@ -64,6 +64,11 @@ import {
   isChainValidOnBoard,
   shouldTriggerDeferredShuffle,
 } from './lib/boardRefill';
+import {
+  applyVrChainStep,
+  checkImmersiveVrSupport,
+  requestImmersiveVrSession,
+} from './lib/vrSupport';
 import {
   IDLE_HINT_DELAY_MS,
   canShowIdleHint,
@@ -139,6 +144,8 @@ import {
 } from './constants';
 import { supabase } from './supabaseClient';
 
+const VrGameExperience = React.lazy(() => import('./components/VrGameExperience'));
+
 const GAME_DURATION_SECONDS = 60;
 const DEFAULT_FONT_FAMILY = "'Share Tech Mono', monospace";
 const NINTENDO_FONT_FAMILY = "'Press Start 2P', cursive";
@@ -175,12 +182,22 @@ const allTranslations = {
   welcome_instructions_button_text: { en: "How to Play", pl: "Jak Grać?" },
   welcome_options_button_text: { en: "Opcje", pl: "Opcje" }, 
   welcome_full_leaderboard_button_text: { en: "Full Leaderboard", pl: "Pełna Tablica Wyników"},
-  welcome_top_scores_title: { en: `Top 3 Wyniki`, pl: `Top 3 Wyniki` },
+  welcome_top_scores_title: { en: `TOP 3 HIGH SCORES`, pl: `TOP 3 HIGH SCORES` },
   welcome_score_label: { en: "Score", pl: "Wynik" }, 
   welcome_date_label: { en: "Date", pl: "Data" }, 
   welcome_no_high_scores: { en: "No high scores yet. Be the first!", pl: "Brak najlepszych wyników. Bądź pierwszy!" },
   welcome_start_button_text: { en: "Start Game", pl: "Rozpocznij Grę" },
   welcome_start_button_aria: { en: "Start Game", pl: "Rozpocznij Grę" },
+  enter_vr_button_text: { en: "Tryb VR Quest 3 (TEST)", pl: "Tryb VR Quest 3 (TEST)" },
+  enter_vr_button_aria: { en: "Tryb VR Quest 3 (TEST)", pl: "Tryb VR Quest 3 (TEST)" },
+  vr_not_supported_message: {
+    en: "VR mode requires a WebXR-capable browser (e.g. Meta Quest 3 Browser).",
+    pl: "Tryb VR wymaga przeglądarki z obsługą WebXR (np. Meta Quest 3 Browser).",
+  },
+  vr_start_error_message: {
+    en: "Could not start the VR session. Check WebXR permissions and try again.",
+    pl: "Nie udało się uruchomić sesji VR. Sprawdź uprawnienia WebXR i spróbuj ponownie.",
+  },
   welcome_footer_built_with: { en: "Built with Gemini", pl: "Stworzone z Gemini" },
   instructions_page_title: { en: "Game Instructions", pl: "Instrukcja Gry" },
   instructions_back_button_text: { en: "Back to Menu", pl: "Powrót do Menu" },
@@ -636,6 +653,24 @@ const App: React.FC = () => {
   const restartConfirmRef = useRef(createRestartConfirmation(RESTART_CONFIRM_WINDOW_MS));
   const restartConfirmTimeoutRef = useRef<number | null>(null);
   const [isUniversalBombOnBoard, setIsUniversalBombOnBoard] = useState<boolean>(false);
+  const [isWebXrSupported, setIsWebXrSupported] = useState<boolean>(false);
+  const [vrSession, setVrSession] = useState<XRSession | null>(null);
+  const [vrNotice, setVrNotice] = useState<string | null>(null);
+  const vrNoticeTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    checkImmersiveVrSupport().then((supported) => {
+      if (active) setIsWebXrSupported(supported);
+    });
+    return () => {
+      active = false;
+      if (vrNoticeTimeoutRef.current !== null) {
+        window.clearTimeout(vrNoticeTimeoutRef.current);
+        vrNoticeTimeoutRef.current = null;
+      }
+    };
+  }, []);
 
   const { effectiveCellSize, effectiveHeartTextSizeClass, effectivePowerUpRingStyles, effectiveLineStrokeWidth, effectiveGameAreaTargetWidth, effectiveGameAreaTargetHeight } = React.useMemo(() => {
     let cellSize = SMARTPHONE_CELL_SIZE_PX;
@@ -981,6 +1016,8 @@ const App: React.FC = () => {
   const boardRef = useRef<BoardState>(board);
   boardRef.current = board;
   const [selectedBalls, setSelectedBalls] = useState<SelectedBallEntity[]>([]);
+  const selectedBallsRef = useRef<SelectedBallEntity[]>(selectedBalls);
+  selectedBallsRef.current = selectedBalls;
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const isDraggingRef = useRef<boolean>(isDragging);
   isDraggingRef.current = isDragging;
@@ -1303,9 +1340,9 @@ const App: React.FC = () => {
     }
   }, [isDragging, selectedBalls, isGameOver, timeLeft, gameStarted, languageSelected, isBoardUpdating]);
 
-  const processMatchAndRefill = useCallback(() => {
+  const processMatchAndRefill = useCallback((chainOverride?: SelectedBallEntity[]) => {
     const liveBoard = boardRef.current;
-    const currentChainForLogic = [...selectedBalls];
+    const currentChainForLogic = chainOverride ? [...chainOverride] : [...selectedBalls];
     if (!isChainValidOnBoard(liveBoard, currentChainForLogic, MIN_MATCH_LENGTH)) {
       setSelectedBalls([]);
       setIsBoardUpdating(false); 
@@ -1853,6 +1890,144 @@ const App: React.FC = () => {
     setGameStarted(true);
   }, [handleResetGame, requestNewGameToken, backgroundPreference, ballStyle]);
 
+  const showVrNotice = useCallback((message: string) => {
+    setVrNotice(message);
+    if (vrNoticeTimeoutRef.current !== null) {
+      window.clearTimeout(vrNoticeTimeoutRef.current);
+    }
+    vrNoticeTimeoutRef.current = window.setTimeout(() => {
+      vrNoticeTimeoutRef.current = null;
+      setVrNotice(null);
+    }, 5000);
+  }, []);
+
+  const handleEnterVr = useCallback(() => {
+    if (vrSession) return;
+    if (!isWebXrSupported) {
+      showVrNotice(t('vr_not_supported_message'));
+      return;
+    }
+    // Call requestSession synchronously inside user click gesture (required by Quest 3 / WebXR).
+    requestImmersiveVrSession()
+      .then((session) => {
+        if (session) {
+          setVrNotice(null);
+          if (vrNoticeTimeoutRef.current !== null) {
+            window.clearTimeout(vrNoticeTimeoutRef.current);
+            vrNoticeTimeoutRef.current = null;
+          }
+          setVrSession(session);
+        } else {
+          showVrNotice(t('vr_not_supported_message'));
+        }
+      })
+      .catch((error) => {
+        console.error('Could not start WebXR VR session:', error);
+        showVrNotice(t('vr_start_error_message'));
+      });
+  }, [isWebXrSupported, vrSession, showVrNotice, t]);
+
+  const handleExitVr = useCallback(() => {
+    if (vrSession) {
+      vrSession.end().catch(() => {});
+    }
+  }, [vrSession]);
+
+  const handleVrSessionEnded = useCallback(() => {
+    setVrSession(null);
+    setIsDragging(false);
+    isDraggingRef.current = false;
+    setSelectedBalls([]);
+    selectedBallsRef.current = [];
+  }, []);
+
+  const handleVrSelectStart = useCallback(
+    (row: number, col: number): 'none' | 'start' => {
+      clearHintAndResetIdleTimer();
+      if (
+        pausePhase !== 'playing' ||
+        isShuffling ||
+        isBoardUpdating ||
+        !languageSelected ||
+        !gameStarted ||
+        isGameOver ||
+        timeLeft <= 0
+      ) {
+        return 'none';
+      }
+      const step = applyVrChainStep([], boardRef.current, row, col, true, MIN_MATCH_LENGTH);
+      if (step.action !== 'start') return 'none';
+      isDraggingRef.current = true;
+      setIsDragging(true);
+      selectedBallsRef.current = step.nextChain;
+      setSelectedBalls(step.nextChain);
+      return 'start';
+    },
+    [
+      clearHintAndResetIdleTimer,
+      pausePhase,
+      isShuffling,
+      isBoardUpdating,
+      languageSelected,
+      gameStarted,
+      isGameOver,
+      timeLeft,
+    ]
+  );
+
+  const handleVrSelectMove = useCallback(
+    (row: number, col: number): 'none' | 'extend' | 'backtrack' => {
+      if (
+        pausePhase !== 'playing' ||
+        isShuffling ||
+        isBoardUpdating ||
+        !languageSelected ||
+        !gameStarted ||
+        isGameOver ||
+        timeLeft <= 0 ||
+        !isDraggingRef.current
+      ) {
+        return 'none';
+      }
+      const step = applyVrChainStep(
+        selectedBallsRef.current,
+        boardRef.current,
+        row,
+        col,
+        false,
+        MIN_MATCH_LENGTH
+      );
+      if (!step.changed) return 'none';
+      selectedBallsRef.current = step.nextChain;
+      setSelectedBalls(step.nextChain);
+      return step.action === 'backtrack' ? 'backtrack' : 'extend';
+    },
+    [pausePhase, isShuffling, isBoardUpdating, languageSelected, gameStarted, isGameOver, timeLeft]
+  );
+
+  const handleVrSelectEnd = useCallback(() => {
+    const chain = selectedBallsRef.current;
+    isDraggingRef.current = false;
+    setIsDragging(false);
+    if (chain.length >= MIN_MATCH_LENGTH && !isBoardUpdating) {
+      selectedBallsRef.current = [];
+      processMatchAndRefill(chain);
+    } else {
+      selectedBallsRef.current = [];
+      setSelectedBalls([]);
+    }
+  }, [isBoardUpdating, processMatchAndRefill]);
+
+  const handleVrPauseToggle = useCallback(() => {
+    if (!canTogglePause({ languageSelected, gameStarted, isGameOver, timeLeft })) return;
+    if (pausePhase === 'playing') handlePauseGame();
+    else if (pausePhase === 'paused') handleRequestResume();
+  }, [languageSelected, gameStarted, isGameOver, timeLeft, pausePhase, handlePauseGame, handleRequestResume]);
+
+  const handleVrToggleLeaderboardTab = useCallback(() => {
+    setLeaderboardTab((prev) => (prev === 'daily' ? 'overall' : 'daily'));
+  }, []);
+
   useEffect(() => {
     document.body.dataset.state = isGameOver
       ? 'gameover'
@@ -2036,6 +2211,54 @@ const App: React.FC = () => {
       />
     </div>
   );
+
+  if (vrSession) {
+    return (
+      <Suspense fallback={<div className="fixed inset-0 bg-black" />}>
+        <VrGameExperience
+          xrSession={vrSession}
+          snapshot={{
+            language,
+            board,
+            selectedBalls,
+            hintPositions,
+            animatingBalls,
+            burstEvents,
+            ballStyle,
+            backgroundImageUrl: activeBackdropUrl,
+            backgroundTheme: activeBackdropTheme,
+            score,
+            timeLeft,
+            comboState,
+            rankDisplay: currentPlayerRankDisplay,
+            gameStarted,
+            isGameOver,
+            isShuffling,
+            pausePhase,
+            resumeCountdown,
+            gameMode,
+            dailyChallengeDate,
+            leaderboardTab,
+            highScores,
+            dailyHighScores,
+            showNameInput,
+            isCustomThemedBallStyle,
+          }}
+          onSessionEnded={handleVrSessionEnded}
+          onVrSelectStart={handleVrSelectStart}
+          onVrSelectMove={handleVrSelectMove}
+          onVrSelectEnd={handleVrSelectEnd}
+          onStartGame={handleStartGame}
+          onStartDailyGame={handleStartDailyGame}
+          onRestartGame={handleRestartGame}
+          onPauseToggle={handleVrPauseToggle}
+          onCycleBackground={handleCycleGameBackground}
+          onToggleLeaderboardTab={handleVrToggleLeaderboardTab}
+          onExitVr={handleExitVr}
+        />
+      </Suspense>
+    );
+  }
 
   if (!languageSelected) {
     return renderWithBackdrop(
@@ -2483,6 +2706,29 @@ const App: React.FC = () => {
           <SculptedButton variant="secondary" theme={activeMenuTheme} size="lg" onClick={() => { setShowOptionsPage(true); setCurrentOptionsView('main'); }} className="w-full">
             {t('welcome_options_button_text')}
           </SculptedButton>
+          <SculptedButton
+            data-testid="enter-vr-button"
+            variant="secondary"
+            theme={activeMenuTheme}
+            size="lg"
+            onClick={handleEnterVr}
+            aria-label={t('enter_vr_button_aria')}
+            className="w-full"
+          >
+            {t('enter_vr_button_text')}
+          </SculptedButton>
+          {vrNotice && (
+            <button
+              type="button"
+              role="status"
+              aria-live="polite"
+              data-testid="vr-unavailable-notice"
+              onClick={() => setVrNotice(null)}
+              className="w-full rounded-xl border border-amber-300/45 bg-slate-950/85 px-4 py-2.5 text-center text-sm font-semibold text-amber-100 shadow-lg backdrop-blur-md cursor-pointer"
+            >
+              {vrNotice}
+            </button>
+          )}
         </div>
       </div>,
       'menu',
